@@ -45,7 +45,84 @@
           class="pointer-events-none absolute left-1/2 top-1/2 aspect-[1.42] w-[90%] -translate-x-1/2 -translate-y-1/2 rounded-lg border-2 shadow-[0_0_0_100vmax_rgba(0,0,0,0.55)]"
           :class="guideColor"
           aria-hidden="true"
-        />
+        >
+          <!-- Outline of a passport identity page (ICAO TD3, 125 × 88 mm): photo on the left, the two lines of
+               characters at the bottom. Shows the person how to place the page (staging test, 2026-11-28). -->
+          <svg
+            viewBox="0 0 125 88"
+            preserveAspectRatio="none"
+            class="h-full w-full transition-opacity duration-300"
+            :class="mrzVerified ? 'text-green-400 opacity-80' : 'text-white opacity-[0.45]'"
+          >
+            <g
+              fill="none"
+              stroke="currentColor"
+              stroke-width="0.6"
+            >
+              <rect
+                x="6"
+                y="18"
+                width="30"
+                height="40"
+                rx="2"
+                stroke-dasharray="2 1.5"
+              />
+              <circle
+                cx="21"
+                cy="32"
+                r="7"
+              />
+              <path d="M10 56 q11 -14 22 0" />
+              <rect
+                x="3"
+                y="64"
+                width="119"
+                height="21"
+                rx="1.5"
+                stroke-dasharray="2 1.5"
+              />
+            </g>
+            <g
+              fill="currentColor"
+              opacity="0.7"
+            >
+              <rect
+                x="6"
+                y="7"
+                width="60"
+                height="3"
+                rx="1"
+              />
+              <rect
+                v-for="row in 5"
+                :key="row"
+                x="42"
+                :y="16 + (row - 1) * 9"
+                :width="row % 2 ? 55 : 40"
+                height="2.4"
+                rx="1"
+              />
+            </g>
+            <g
+              fill="currentColor"
+              font-family="ui-monospace, Menlo, monospace"
+              font-size="5.2"
+            >
+              <text
+                x="5"
+                y="73"
+                textLength="115"
+                lengthAdjust="spacingAndGlyphs"
+              >P&lt;XXX&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</text>
+              <text
+                x="5"
+                y="81"
+                textLength="115"
+                lengthAdjust="spacingAndGlyphs"
+              >000000000&lt;0XXX0000000&lt;0000000&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;00</text>
+            </g>
+          </svg>
+        </div>
       </div>
       <p
         class="min-h-6 text-sm"

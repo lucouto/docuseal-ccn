@@ -308,3 +308,22 @@ diagnostic re-send through `rails runner` with `raise_delivery_errors = true` (a
 `/smtp/statistics/events` and `/smtp/emails` listed **neither** message although both were delivered — for this
 sender an empty Brevo log is not evidence of non-delivery; the inbox is. DocuSeal's `send_email` event only proves
 the hand-off (`raise_delivery_errors` is false in production, so an SMTP refusal would also look "sent").
+
+## In progress — 004 passport verification (branch `wip/004-passport`, not on `ccn`, not deployed)
+
+Spec-Kit artefacts in `specs/004-passport-verification/` (spec, plan, research with two Codex review rounds V1–V24 /
+W1–W20, data model, contracts, quickstart, 63 tasks). First slice implemented 2026-11-28: server side (encrypted
+`ccn_passport_verifications` table — first fork migration, additive; state machine; pin; reading / deadline / re-pin /
+purge jobs; `ccn.passport_verification` webhook; signer + admin-only staff endpoints; upload size limit middleware),
+`CcnPassportStep` + `form.vue` step order, reader + comparison (Codex, reviewed and corrected). 26/63 tasks done.
+
+CI on `wip/004-passport`: run 46177841019 green (687 examples) after two fix rounds — record attributes declared
+after `serialize` became strings; decision specs posted form data where `/api` is JSON-only. CI change: the Brakeman
+job pinned to `ubuntu-24.04` (`ubuntu-latest` is 26.04 since Nov 2026 and has no `liblept5`) — this also affects
+`ccn`, which will fail Brakeman on its next push until this lands.
+
+Next: Review A (Codex, diff-only) → fixes → open specs T014/T018/T021/T023/T033 → merge to `ccn` → tag
+`3.2.4-ccn.10-rc.1` → staging (needs `CCN_AZURE_DI_*` set by Luciano on the staging service) → test template.
+Production and templates 8–11 only on Luciano's explicit go. Notion schema change approved (Blocked, Passport
+validated by staff, Corrected, Blocked submitter, Replacement submission) — not applied yet (T048).
+Gotcha: `git push` from Claude Code was blocked by the auto-mode classifier until Luciano asked for it explicitly.

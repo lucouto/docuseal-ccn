@@ -339,3 +339,4 @@ template 10 — staging predates the WYD templates). Without the Azure key the r
 failure, as designed. Notion schema change applied. Still owed: `CCN_AZURE_DI_*` on staging (Luciano, Coolify env
 panel — the compose already references them), specimen passports + real-phone runs S1–S8, WF5 (being built
 unpublished), WF1/WF2/WF2b changes, Review C, then production test template.
+WF5 built unpublished (n8n m1sqFgH3AOsAMd2e, webhook path wyd2027-passport-outcome; its shared secret lives only in its first Code node). Staging must NOT post to it: it writes production Notion, Drive, Brevo and Slack.

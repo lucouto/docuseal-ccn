@@ -348,3 +348,18 @@ reasonable; messages clear. Found and fixed: blank form values counted towards `
 did not follow when the person continued on the phone through the QR code (desktop now polls every 5 s; rc.3).
 A blurred photo is hard to produce on an iPhone (autofocus) — use a non-passport document or hide the MRZ instead.
 Android not tested yet.
+
+2026-11-28/29 — 005 live viewfinder on staging, rc.4 → rc.7 (iPhone Safari, Luciano's passport, debug overlay
+`?ccn_debug=1` read from his screen recordings):
+- rc.3: auto-capture fired only after ~40 s; the "move closer" hint was shown even when the page filled the frame.
+- rc.4 (OCR never starved, prepared band, likely-passport acceptance, debug overlay): capture worked after 8 reads.
+- rc.5 (passport outline overlay): the outline filled the frame, the person lined the page up edge to edge, the second
+  MRZ line sat on the frame's edge — no capture.
+- rc.6: outline inset with a margin, OCR band runs past the frame's edges, whole-frame read dropped (up to 9 s), warm-up
+  recognition on a blank image (first read was 15 s). Still no capture: a dropped character in the document number
+  shifted every TD3 position.
+- rc.7: likely check finds the nationality/birth/sex/expiry block wherever it sits and ignores nationality and sex
+  characters (OCR read "M" as "H" every time, "BRA" as "3RA"/"BIA"); two reads must agree on birth+expiry dates.
+  **Result: captured after 4 reads, ~0.5 s per read, strict TD3 valid.** Staging S5 gate 15/15 on every rc.
+Still owed for 005: run without the debug overlay, Android, desktop webcam; then the 004 production path (Luciano's go).
+Commit 3623f46f's message wrongly claims a 45→44 pattern fix (the 45 was my own intermediate error, never pushed).

@@ -82,9 +82,10 @@ module Api
       origin = Submitter.where(account_id: @actor.account_id).find_by(id: origin_id)
       origin_record = origin && CcnPassportVerification.find_by(submitter_id: origin.id)
 
-      raise Ccn::PassportVerification::Stale if origin_record.nil? || params[:origin_revision].blank?
+      raise Ccn::PassportVerification::Stale if origin_record.nil?
       raise Ccn::PassportVerification::NotAllowed if origin_record.policy_block?
       raise Ccn::PassportVerification::Stale unless origin_record.state == 'blocked' &&
+                                                    params[:origin_revision].present? &&
                                                     origin_record.revision == params[:origin_revision].to_i
     end
 

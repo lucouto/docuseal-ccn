@@ -340,3 +340,11 @@ failure, as designed. Notion schema change applied. Still owed: `CCN_AZURE_DI_*`
 panel — the compose already references them), specimen passports + real-phone runs S1–S8, WF5 (being built
 unpublished), WF1/WF2/WF2b changes, Review C, then production test template.
 WF5 built unpublished (n8n m1sqFgH3AOsAMd2e, webhook path wyd2027-passport-outcome; its shared secret lives only in its first Code node). Staging must NOT post to it: it writes production Notion, Drive, Brevo and Slack.
+
+Staging real-device runs (Luciano, 2026-11-28, iPhone Safari + desktop Safari, his own passport, Azure S0 live):
+specimen-prefilled form → blocked `other_person` (correct); blank-identity form → `differs` → corrections accepted →
+signed and completed (values, passport file, signature, PDF present); camera opens from "Take a photo"; reading wait
+reasonable; messages clear. Found and fixed: blank form values counted towards `other_person` (rc.2); the desktop page
+did not follow when the person continued on the phone through the QR code (desktop now polls every 5 s; rc.3).
+A blurred photo is hard to produce on an iPhone (autofocus) — use a non-passport document or hide the MRZ instead.
+Android not tested yet.

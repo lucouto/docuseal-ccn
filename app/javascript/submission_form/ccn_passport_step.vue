@@ -218,6 +218,9 @@ export default {
         const data = await resp.json()
 
         if (!resp.ok) {
+          // Signed on the phone after scanning the QR code: show the completed form here too.
+          if (data.code === 'form_completed') return window.location.reload()
+
           this.state = 'pending'
           this.notice = data.error || this.tr('error')
 
@@ -242,6 +245,8 @@ export default {
         this.$emit('submit')
       } else if (!this.isTouch) {
         this.$nextTick(this.renderQr)
+        // The person may continue on the phone (QR code): keep watching so this page follows (staging test, 2026-11-28).
+        this.pollTimer = setTimeout(this.refresh, 5000)
       }
     },
     noticeFor (data) {

@@ -16,6 +16,25 @@ describe 'CCN template administration API' do
     public_send(method, path, headers:, params: body&.to_json)
   end
 
+  describe 'PUT /api/templates/{id} with a passport verification field (specs/004-passport-verification)' do
+    let(:passport_template) { create_passport_template(account:, author: admin) }
+
+    it 'accepts a valid field list and refuses an invalid one, leaving the template unchanged' do
+      fields = passport_template.fields
+
+      api :put, "/api/templates/#{passport_template.id}", { fields: }
+      expect(response).to have_http_status(:ok)
+
+      broken = fields.map { |f| f['name'] == 'SURNAME' ? f.merge('readonly' => false) : f }
+
+      api :put, "/api/templates/#{passport_template.id}", { name: 'Changed', fields: broken }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(json['error']).to include('must be read-only')
+      expect(passport_template.reload.name).not_to eq('Changed')
+      expect(passport_template.fields.find { |f| f['name'] == 'SURNAME' }['readonly']).to be(true)
+    end
+  end
+
   describe 'PUT /api/templates/{id} with preferences' do
     it 'stores the UI preference keys with their coercions, removes on null and keeps the upstream response' do
       api :put, "/api/templates/#{template.id}",

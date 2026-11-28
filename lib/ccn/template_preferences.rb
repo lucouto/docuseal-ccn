@@ -30,13 +30,29 @@ module Ccn
 
       included do
         before_action :ccn_apply_preferences!, only: :update
+        before_action :ccn_validate_passport_field!, only: :update
 
         rescue_from Ccn::AdminInvalid do |e|
           render json: { error: e.message }, status: :unprocessable_content
         end
+
+        rescue_from Ccn::PassportConfig::Invalid do |e|
+          render json: { error: I18n.t('ccn_passport_config_invalid', detail: e.message) },
+                 status: :unprocessable_content
+        end
       end
 
       private
+
+      # 004 passport verification (research V12, W12): checked on the field list the update is about to save, so an
+      # invalid PUT leaves the template unchanged.
+      def ccn_validate_passport_field!
+        attrs = template_params
+
+        Ccn::PassportConfig.validate_template!(fields: attrs[:fields] || @template.fields,
+                                               submitters: attrs[:submitters] || @template.submitters,
+                                               account: current_account)
+      end
 
       def ccn_apply_preferences!
         preferences = params[:preferences] || params.dig(:template, :preferences)

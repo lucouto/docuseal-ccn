@@ -24,7 +24,8 @@
     "Webhooks",
     "Account",
     "Templates",
-    "Reminders"
+    "Reminders",
+    "Passport"
   ],
   "paths": {
     "/ccn/users": {
@@ -4253,6 +4254,251 @@
                 },
                 "example": {
                   "error": "Not authorized"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ccn/submitters/{id}/passport_verification": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          },
+          "description": "The submitter (signer) id."
+        }
+      ],
+      "get": {
+        "security": [
+          {
+            "AuthToken": []
+          }
+        ],
+        "tags": [
+          "Passport"
+        ],
+        "summary": "Read a signer's passport verification",
+        "description": "The state of the signer's passport step (specs/004-passport-verification): outcome, reading, comparison and the pinned identity. Account administrators with an API token only.",
+        "operationId": "getPassportVerification",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "outcome": {
+                      "type": "string",
+                      "description": "`verified`, `corrected` or `staff_validated` once the passport step is satisfied; `none` otherwise (no passport step, or not verified yet)."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "pending, reading, verified, corrections_proposed, corrected, blocked or staff_validated."
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "description": "Incremented on every transition; pass it back as origin_revision when validating a replacement form."
+                    },
+                    "blocked_reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "refused, unreadable, service_unavailable, expired, too_young, other_person or attempts_exhausted."
+                    },
+                    "attempts": {
+                      "type": "integer"
+                    },
+                    "max_attempts": {
+                      "type": "integer"
+                    },
+                    "reading": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Values read on the passport (surname, first_names, birth_date, passport_number, expiry, nationality, doc_type, confidence, clear)."
+                    },
+                    "comparison": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "pinned": {
+                      "type": "object",
+                      "description": "The identity confirmed by the outcome, by key (surname, first_names, birth_date, passport_number, expiry, nationality) — what WF2 writes as Passport fix.confirmed."
+                    },
+                    "validated_by_user_id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "validated_by_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "validated_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      },
+                      "description": "Attempts: id, started_at, outcome, superseded_at (no passport values)."
+                    }
+                  },
+                  "required": [
+                    "outcome"
+                  ]
+                },
+                "example": {
+                  "outcome": "none"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was refused; `error` says why, `code` names the rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                },
+                "example": {
+                  "error": "This passport cannot be validated by staff (expired, too young, or another person's passport).",
+                  "code": "final_policy_block"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "AuthToken": []
+          }
+        ],
+        "tags": [
+          "Passport"
+        ],
+        "summary": "Validate a signer's passport as staff",
+        "description": "After support has checked the passport (\"Needs review\" in Notion), marks the passport step as validated by staff so the person signs without uploading the passport again. Refused for a policy block (expired, too young, another person's passport) on the signer or on `origin_submitter_id`, and when `origin_revision` no longer matches. The actor recorded is the token's user. Account administrators with an API token only (editors, viewers, integration users: 403).",
+        "operationId": "validatePassportAsStaff",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "staff_validated"
+                    ]
+                  },
+                  "origin_submitter_id": {
+                    "type": "integer",
+                    "description": "The blocked signer the decision was taken on, when this signer is its replacement form."
+                  },
+                  "origin_revision": {
+                    "type": "integer",
+                    "description": "The blocked signer's revision when the decision was taken."
+                  },
+                  "validated_by": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "Display name of the staff member (the actor is the token's user)."
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string"
+                    },
+                    "validated_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "validated_at"
+                  ]
+                },
+                "example": {
+                  "state": "staff_validated",
+                  "validated_at": "2026-12-03T10:15:00Z"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request was refused; `error` says why, `code` names the rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                },
+                "example": {
+                  "error": "This passport cannot be validated by staff (expired, too young, or another person's passport).",
+                  "code": "final_policy_block"
                 }
               }
             }

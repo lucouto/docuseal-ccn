@@ -1,0 +1,337 @@
+<template>
+  <div class="ccn-passport-step">
+    <label class="label text-xl sm:text-2xl py-0 mb-2 sm:mb-3.5 field-name-label">
+      {{ field.title || tr('title') }}
+    </label>
+    <div
+      v-if="state === 'loading' || state === 'reading'"
+      class="flex flex-col items-center space-y-2 py-6"
+    >
+      <IconInnerShadowTop
+        width="40"
+        class="animate-spin h-10"
+        aria-hidden="true"
+      />
+      <span v-if="state === 'reading'">{{ tr('reading') }}</span>
+    </div>
+    <div
+      v-else-if="isSettled"
+      class="px-1 py-4 flex items-center space-x-2"
+    >
+      <IconCircleCheck
+        :width="28"
+        :height="28"
+        class="flex-none text-green-600"
+        aria-hidden="true"
+      />
+      <span>{{ tr(state) }}</span>
+    </div>
+    <div v-else-if="state === 'corrections_proposed'">
+      <p class="px-1 mb-3">
+        {{ tr('corrections_intro') }}
+      </p>
+      <table class="table table-compact w-full mb-4">
+        <thead>
+          <tr>
+            <th />
+            <th>{{ tr('form_value') }}</th>
+            <th>{{ tr('passport_value') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="row in differences"
+            :key="row.field"
+          >
+            <td class="font-medium">
+              {{ row.label || row.field }}
+            </td>
+            <td class="line-through opacity-70">
+              {{ row.form_value || '—' }}
+            </td>
+            <td class="font-semibold">
+              {{ row.passport_value }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <button
+          type="button"
+          class="base-button flex-1"
+          :disabled="isSending"
+          @click="decide('accept')"
+        >
+          {{ tr('accept') }}
+        </button>
+        <button
+          type="button"
+          class="white-button flex-1"
+          :disabled="isSending"
+          @click="decide('refuse')"
+        >
+          {{ tr('refuse') }}
+        </button>
+      </div>
+    </div>
+    <div
+      v-else-if="isFinalBlock"
+      class="px-1 py-4"
+      role="alert"
+    >
+      {{ serverMessage }}
+    </div>
+    <div v-else>
+      <div
+        v-if="notice"
+        class="alert mb-3"
+        role="status"
+      >
+        {{ notice }}
+      </div>
+      <p class="px-1 mb-3 field-description-text">
+        {{ field.description || tr('guidance') }}
+      </p>
+      <input
+        ref="cameraInput"
+        type="file"
+        class="hidden"
+        accept="image/*"
+        capture="environment"
+        @change="onFiles"
+      >
+      <input
+        ref="fileInput"
+        type="file"
+        class="hidden"
+        accept="image/*,application/pdf"
+        multiple
+        @change="onFiles"
+      >
+      <div class="flex flex-col gap-2">
+        <button
+          v-if="isTouch"
+          type="button"
+          class="base-button w-full"
+          :disabled="isSending"
+          @click="$refs.cameraInput.click()"
+        >
+          {{ tr('take_photo') }}
+        </button>
+        <button
+          type="button"
+          :class="isTouch ? 'white-button w-full' : 'base-button w-full'"
+          :disabled="isSending"
+          @click="$refs.fileInput.click()"
+        >
+          {{ tr('choose_file') }}
+        </button>
+        <span class="text-sm opacity-70 px-1">{{ tr('max_size') }}</span>
+      </div>
+      <div
+        v-if="!isTouch"
+        class="mt-4 flex items-center gap-4"
+      >
+        <canvas
+          ref="qrCanvas"
+          width="132"
+          height="132"
+        />
+        <span class="text-sm">{{ tr('use_phone') }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import { IconInnerShadowTop, IconCircleCheck } from '@tabler/icons-vue'
+import passportText from './ccn_passport_i18n'
+
+// CCN fork — 004 passport verification (specs/004-passport-verification, contracts/signer-api.md). The server holds
+// the state; this component only shows it. It posts no form value: the verification field is read-only and only the
+// server's complete_verification event satisfies upstream's completion gate (research V6, W5).
+const SETTLED = ['verified', 'corrected', 'staff_validated']
+const FINAL_REASONS = ['refused', 'expired', 'too_young', 'other_person', 'attempts_exhausted']
+
+export default {
+  name: 'CcnPassportStep',
+  components: { IconInnerShadowTop, IconCircleCheck },
+  inject: ['baseUrl'],
+  props: {
+    field: { type: Object, required: true },
+    submitterSlug: { type: String, required: true },
+    locale: { type: String, required: false, default: 'en' },
+    fetchOptions: { type: Object, required: false, default: () => ({}) },
+    modelValue: { type: String, required: false, default: '' }
+  },
+  emits: ['submit', 'update:model-value'],
+  data () {
+    return {
+      state: 'loading',
+      payload: {},
+      isSending: false,
+      notice: '',
+      pollTimer: null
+    }
+  },
+  computed: {
+    isTouch () {
+      return window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window
+    },
+    isSettled () {
+      return SETTLED.includes(this.state)
+    },
+    isFinalBlock () {
+      return this.state === 'blocked' && FINAL_REASONS.includes(this.payload.blocked_reason)
+    },
+    differences () {
+      return (this.payload.comparison || []).filter((row) => row.status === 'differs')
+    },
+    serverMessage () {
+      return this.payload.message || this.tr('team_informed')
+    },
+    lang () {
+      return String(this.locale || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en'
+    }
+  },
+  mounted () {
+    this.refresh()
+  },
+  beforeUnmount () {
+    clearTimeout(this.pollTimer)
+  },
+  methods: {
+    tr (key, params) {
+      return passportText(this.locale, key, params)
+    },
+    url (path = '') {
+      return `${this.baseUrl}/api/ccn/passport_verification${path}`
+    },
+    query () {
+      return new URLSearchParams({ submitter_slug: this.submitterSlug, field_uuid: this.field.uuid, locale: this.lang })
+    },
+    async refresh () {
+      clearTimeout(this.pollTimer)
+
+      try {
+        const resp = await fetch(`${this.url()}?${this.query()}`, { ...this.fetchOptions })
+        const data = await resp.json()
+
+        if (!resp.ok) {
+          this.state = 'pending'
+          this.notice = data.error || this.tr('error')
+
+          return
+        }
+
+        this.apply(data)
+      } catch (e) {
+        this.state = 'pending'
+        this.notice = this.tr('error')
+      }
+    },
+    apply (data) {
+      this.payload = data
+      this.state = data.state
+      this.notice = this.noticeFor(data)
+
+      if (data.state === 'reading') {
+        this.pollTimer = setTimeout(this.refresh, 2000)
+      } else if (SETTLED.includes(data.state)) {
+        this.$emit('update:model-value', data.state)
+        this.$emit('submit')
+      } else if (!this.isTouch) {
+        this.$nextTick(this.renderQr)
+      }
+    },
+    noticeFor (data) {
+      if (data.state === 'blocked' && data.blocked_reason === 'unreadable') {
+        return `${this.tr('retake')} ${this.tr('try_later')} ${this.tr('team_informed')}`
+      } else if (data.state === 'blocked' && data.blocked_reason === 'service_unavailable') {
+        return `${this.tr('unavailable')} ${this.tr('team_informed')}`
+      } else if (data.state === 'pending' && data.last_outcome === 'service_unavailable') {
+        return this.tr('unavailable')
+      } else if (data.state === 'pending' && data.attempts > 0) {
+        return this.tr('retake')
+      }
+
+      return ''
+    },
+    renderQr () {
+      import('qr-creator').then(({ default: Qr }) => {
+        if (this.$refs.qrCanvas) {
+          Qr.render({ text: document.location.href, radius: 0.0, ecLevel: 'M', background: null, size: 132 },
+            this.$refs.qrCanvas)
+        }
+      })
+    },
+    async onFiles (event) {
+      const files = Array.from(event.target.files || []).slice(0, 3)
+
+      event.target.value = ''
+
+      if (!files.length) return
+
+      const formData = new FormData()
+
+      formData.append('submitter_slug', this.submitterSlug)
+      formData.append('field_uuid', this.field.uuid)
+      formData.append('locale', this.lang)
+      files.forEach((file) => formData.append('files[]', file))
+
+      this.isSending = true
+      this.notice = ''
+
+      try {
+        const resp = await fetch(this.url('/attachments'), { method: 'POST', body: formData, ...this.fetchOptions })
+        const data = await resp.json().catch(() => ({}))
+
+        if (resp.status === 202) {
+          this.state = 'reading'
+          this.pollTimer = setTimeout(this.refresh, 2000)
+        } else {
+          this.notice = data.error || this.tr('error')
+        }
+      } catch (e) {
+        this.notice = this.tr('error')
+      } finally {
+        this.isSending = false
+      }
+    },
+    async decide (decision) {
+      if (decision === 'refuse' && !window.confirm(this.tr('confirm_refuse'))) return
+
+      this.isSending = true
+
+      try {
+        const resp = await fetch(this.url('/decision'), {
+          method: 'POST',
+          ...this.fetchOptions,
+          headers: { 'Content-Type': 'application/json', ...this.fetchOptions.headers },
+          body: JSON.stringify({
+            submitter_slug: this.submitterSlug,
+            field_uuid: this.field.uuid,
+            proposal_id: this.payload.proposal_id,
+            decision,
+            locale: this.lang
+          })
+        })
+
+        if (resp.ok && decision === 'accept') {
+          // The read-only values and the document preview must show the passport values (research R12).
+          window.location.reload()
+        } else {
+          await this.refresh()
+        }
+      } finally {
+        this.isSending = false
+      }
+    },
+    submit () {
+      if (SETTLED.includes(this.state)) return Promise.resolve({})
+
+      return Promise.reject(new Error('Passport not verified'))
+    }
+  }
+}
+</script>

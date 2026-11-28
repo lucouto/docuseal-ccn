@@ -578,6 +578,17 @@
             :values="values"
             @submit="!isSubmitting && submitStep()"
           />
+          <CcnPassportStep
+            v-else-if="currentField.type === 'verification' && currentField.preferences?.ccn_method === 'passport'"
+            ref="currentStep"
+            :key="currentField.uuid"
+            v-model="values[currentField.uuid]"
+            :locale="language?.toLowerCase() || browserLanguage"
+            :field="currentField"
+            :submitter-slug="submitterSlug"
+            :fetch-options="fetchOptions"
+            @submit="!isSubmitting && submitStep()"
+          />
           <VerificationStep
             v-else-if="currentField.type === 'verification'"
             ref="currentStep"
@@ -696,6 +707,7 @@ import MultiSelectStep from './multi_select_step'
 import PhoneStep from './phone_step'
 import PaymentStep from './payment_step'
 import VerificationStep from './verification_step'
+import CcnPassportStep from './ccn_passport_step'
 import KbaStep from './kba_step'
 import TextStep from './text_step'
 import NumberStep from './number_step'
@@ -754,6 +766,7 @@ export default {
     AttachmentStep,
     InitialsStep,
     VerificationStep,
+    CcnPassportStep,
     KbaStep,
     InviteForm,
     MultiSelectStep,
@@ -1259,7 +1272,17 @@ export default {
       }
 
       if (verificationFields.length) {
-        sortedFields.push(verificationFields.pop())
+        const verificationField = verificationFields.pop()
+        // CCN fork — 004: a passport step comes before the first signature (specs/004-passport-verification, R2)
+        const signatureIndex = verificationField.preferences?.ccn_method === 'passport'
+          ? sortedFields.findIndex((f) => ['signature', 'initials'].includes(f.type))
+          : -1
+
+        if (signatureIndex === -1) {
+          sortedFields.push(verificationField)
+        } else {
+          sortedFields.splice(signatureIndex, 0, verificationField)
+        }
       }
 
       const cache = {}

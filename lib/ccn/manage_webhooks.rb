@@ -71,6 +71,10 @@ module Ccn
     # Same job and arguments as WebhookEventsController#resend.
     def resend(webhook, uuid)
       event = webhook.webhook_events.find_by!(uuid:)
+
+      # ccn.* events are sent from a stored payload by their own job; upstream has no job to replay them.
+      raise AdminInvalid, I18n.t('ccn_webhook_event_not_resendable') if event.event_type.start_with?('ccn.')
+
       id_key = WebhookUrls::EVENT_TYPE_ID_KEYS.fetch(event.event_type.split('.').first)
 
       WebhookUrls::EVENT_TYPE_TO_JOB_CLASS.fetch(event.event_type).perform_async(
@@ -110,14 +114,12 @@ module Ccn
 
     def validated_events(events)
       events = Array.wrap(events).map(&:to_s).uniq
-      unknown = events - WebhookUrl::EVENTS
+      known = WebhookUrl::EVENTS + Ccn::WEBHOOK_EVENTS
+      unknown = events - known
 
-      if unknown.any?
-        raise AdminInvalid, I18n.t('ccn_unknown_webhook_event', event: unknown.first,
-                                                                events: WebhookUrl::EVENTS.join(', '))
-      end
+      return events if unknown.empty?
 
-      events
+      raise AdminInvalid, I18n.t('ccn_unknown_webhook_event', event: unknown.first, events: known.join(', '))
     end
 
     # `{ key:, value: }` (the UI's form) or `{ "X-Header" => "value" }`; one header; blank clears.

@@ -55,6 +55,8 @@ class Submitter < ApplicationRecord
   serialize :preferences, coder: JSON
   serialize :metadata, coder: JSON
 
+  include Ccn::PassportPin # CCN fork — 004 passport verification (research V1)
+
   has_many_attached :documents
   has_many_attached :attachments
   has_many_attached :preview_documents

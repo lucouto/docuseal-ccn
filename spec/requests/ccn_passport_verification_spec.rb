@@ -1,0 +1,313 @@
+# frozen_string_literal: true
+
+# CCN fork — 004 passport verification inside the signing form (specs/004-passport-verification): the signer
+# endpoints, the completion gate (upstream's own "ID Not Verified"), corrections from the server's reading, the
+# blocking paths, staff validation, the pin, the webhook payload. The reading service and the comparison are
+# stubbed here; they have their own specs.
+describe 'CCN passport verification' do
+  let(:account) { create(:account) }
+  let(:admin) { create(:user, account:) }
+  let(:template) { create_passport_template(account:, author: admin) }
+  let(:identity) do
+    { 'surname' => 'SPECIMEN', 'first_names' => 'Marie', 'birth_date' => '2004-05-17',
+      'passport_number' => '12AB34567', 'expiry' => '2031-09-01', 'nationality' => 'French' }
+  end
+  let(:submitter) { create_passport_submission(template, identity) }
+  let(:field_uuid) { passport_field_uuid(template, 'Passport check') }
+  let(:result_class) { Struct.new(:verdict, :comparison, :proposed, :reading, :reason) }
+  let(:reading) do
+    { 'surname' => 'SPECIMEN', 'first_names' => 'Marie Claire', 'birth_date' => '2004-05-17',
+      'passport_number' => '12AB34568', 'expiry' => '2031-09-01', 'nationality' => 'FRA' }
+  end
+
+  before do
+    allow(Sidekiq).to receive(:redis).and_yield(FakeReminderRedis.new)
+    allow(Ccn::PassportReader).to receive(:call).and_return({ 'status' => 'succeeded' })
+  end
+
+  def json
+    response.parsed_body
+  end
+
+  def photo
+    Rack::Test::UploadedFile.new(Rails.root.join('spec/fixtures/sample-image.png'), 'image/png')
+  end
+
+  def upload(files = [photo], slug: submitter.slug, uuid: field_uuid)
+    post '/api/ccn/passport_verification/attachments',
+         params: { submitter_slug: slug, field_uuid: uuid, files: }
+  end
+
+  def record
+    CcnPassportVerification.find_by!(submitter_id: submitter.id)
+  end
+
+  def comparison_result(verdict, proposed: {})
+    rows = %w[surname first_names birth_date passport_number expiry].map do |key|
+      { 'field' => key, 'form_value' => identity[key], 'passport_value' => reading[key],
+        'status' => proposed.key?(key) ? 'differs' : 'match' }
+    end
+
+    result_class.new(verdict:, comparison: rows, proposed:, reading:, reason: nil)
+  end
+
+  # Uploads, then runs the reading job synchronously with the comparison stubbed to `verdict`.
+  def read_with(verdict, proposed: {})
+    upload
+    expect(response).to have_http_status(:accepted)
+
+    allow(Ccn::PassportComparison).to receive(:call).and_return(comparison_result(verdict, proposed:))
+    CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
+    record.update!(last_upload_at: 1.minute.ago) # the 20-second spacing between uploads
+  end
+
+  def signature_uuid
+    Submitters.create_attachment!(submitter, photo).uuid
+  end
+
+  def complete!(extra = {})
+    sig = passport_field_uuid(template, 'Signature')
+
+    put "/s/#{submitter.slug}", params: { completed: 'true', values: { sig => signature_uuid }.merge(extra) }
+  end
+
+  describe 'upload' do
+    it 'starts a reading and enqueues the job and its queue deadline' do
+      expect { upload }.to change(CcnPassportReadJob.jobs, :size).by(1)
+                                                                 .and change(CcnPassportDeadlineJob.jobs, :size).by(1)
+
+      expect(response).to have_http_status(:accepted)
+      expect(record).to have_attributes(state: 'reading', attempts: 1, uploads_total: 1)
+      expect(submitter.attachments.count).to eq(1)
+    end
+
+    it 'refuses an unknown field, a missing file, an upload too soon and a delegating account' do
+      upload(uuid: SecureRandom.uuid)
+      expect(json['code']).to eq('invalid_field')
+
+      upload([])
+      expect(json['code']).to eq('no_file')
+
+      read_with(:unreadable)
+      record.update!(last_upload_at: Time.current)
+      upload
+      expect(json['code']).to eq('too_soon')
+
+      record.update!(last_upload_at: 1.minute.ago)
+      create(:account_config, account:, key: AccountConfig::ALLOW_TO_DELEGATE_KEY, value: true)
+      upload
+      expect(json['code']).to eq('delegation_enabled')
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it 'answers 404 for an unknown slug and refuses oversized or length-less bodies before parsing' do
+      upload(slug: 'nope')
+      expect(response).to have_http_status(:not_found)
+
+      limit = CcnPassportUploadLimit.new(->(_env) { [200, {}, ['ok']] })
+      env = { 'PATH_INFO' => CcnPassportUploadLimit::PATH, 'REQUEST_METHOD' => 'POST' }
+
+      expect(limit.call(env).first).to eq(411)
+      expect(limit.call(env.merge('CONTENT_LENGTH' => (26 * 1024 * 1024).to_s)).first).to eq(413)
+      expect(limit.call(env.merge('CONTENT_LENGTH' => '1000')).first).to eq(200)
+    end
+  end
+
+  describe 'the completion gate (upstream merge_default_values, unchanged)' do
+    it 'refuses completion before verification and refuses a posted verification value' do
+      complete!
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('ID Not Verified')
+
+      complete!(field_uuid => 'Verified')
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(submitter.reload.completed_at).to be_nil
+    end
+
+    it 'lets a verified signer complete; the audit trail records the verification' do
+      read_with(:match)
+
+      expect(record.state).to eq('verified')
+      expect(submitter.submission_events.where(event_type: 'complete_verification').count).to eq(1)
+      expect(submitter.reload.values[passport_field_uuid(template, 'Passport photo')])
+        .to eq(record.data['settled_attachment_uuids'])
+
+      complete!
+      expect(response).to have_http_status(:ok)
+      expect(submitter.reload.completed_at).to be_present
+    end
+  end
+
+  describe 'corrections' do
+    let(:proposed) { { 'first_names' => 'Marie Claire', 'passport_number' => '12AB34568' } }
+
+    it 'writes the passport values from the server reading on accept, ignoring values in the request' do
+      read_with(:differs, proposed:)
+      expect(record.state).to eq('corrections_proposed')
+
+      get '/api/ccn/passport_verification', params: { submitter_slug: submitter.slug, field_uuid: }
+      expect(json['comparison'].pluck('status')).to include('differs')
+
+      post '/api/ccn/passport_verification/decision',
+           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: 'stale', decision: 'accept' }
+      expect(json['code']).to eq('not_allowed')
+
+      post '/api/ccn/passport_verification/decision',
+           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: record.proposal_id, decision: 'accept',
+                     values: { passport_field_uuid(template, 'Passport number') => 'FORGED' } }
+
+      expect(response).to have_http_status(:ok)
+      expect(record.state).to eq('corrected')
+      expect(submitter.reload.values[passport_field_uuid(template, 'Passport number')]).to eq('12AB34568')
+      expect(submitter.values[passport_field_uuid(template, 'First names')]).to eq('Marie Claire')
+      expect(record.outcomes.pluck('outcome')).to include('corrected')
+    end
+
+    it 'keeps the corrected values when a stale copy of the signer is saved afterwards (pin)' do
+      read_with(:differs, proposed:)
+      stale = Submitter.find(submitter.id)
+
+      post '/api/ccn/passport_verification/decision',
+           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: record.proposal_id, decision: 'accept' }
+
+      stale.values = stale.values.merge(passport_field_uuid(template, 'Passport number') => '12AB34567')
+      stale.save!
+
+      expect(submitter.reload.values[passport_field_uuid(template, 'Passport number')]).to eq('12AB34568')
+    end
+
+    it 'blocks on refuse and records one blocked outcome' do
+      read_with(:differs, proposed:)
+
+      post '/api/ccn/passport_verification/decision',
+           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: record.proposal_id, decision: 'refuse' }
+
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'refused')
+      expect(record.outcomes.count { |o| o['blocked_reason'] == 'refused' }).to eq(1)
+
+      upload
+      expect(json['code']).to eq('not_allowed')
+    end
+  end
+
+  describe 'blocking paths' do
+    it 'asks for a retake twice, then blocks as unreadable with one outcome, and still accepts a later upload' do
+      2.times { read_with(:unreadable) }
+      expect(record).to have_attributes(state: 'pending', failed_readings: 2)
+
+      read_with(:unreadable)
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'unreadable')
+      expect(record.outcomes.size).to eq(1)
+
+      read_with(:match)
+      expect(record.state).to eq('verified')
+    end
+
+    it 'does not count service failures against the signer and blocks after the second in a row' do
+      upload
+      allow(Ccn::PassportReader).to receive(:call).and_raise(Ccn::PassportReader::ServiceUnavailable)
+      CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
+
+      expect(record).to have_attributes(state: 'pending', attempts: 0, service_failures: 1)
+
+      record.update!(last_upload_at: 1.minute.ago)
+      upload
+      CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
+
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'service_unavailable', attempts: 0)
+    end
+
+    it 'blocks for good on an expired passport' do
+      read_with(:expired)
+
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'expired')
+
+      upload
+      expect(json['code']).to eq('not_allowed')
+    end
+
+    it 'settles an attempt that ran past its deadline as a service failure' do
+      upload
+      attempt_id = json['attempt_id']
+
+      travel 6.minutes do
+        CcnPassportDeadlineJob.new.perform(record.id, attempt_id)
+      end
+
+      expect(record).to have_attributes(state: 'pending', service_failures: 1, current_attempt_id: nil)
+    end
+  end
+
+  describe 'staff validation' do
+    let(:headers) { { 'x-auth-token': admin.access_token.token, 'Content-Type': 'application/json' } }
+
+    def validate_as_staff(body = {}, token_headers: headers)
+      post "/api/ccn/submitters/#{submitter.id}/passport_verification",
+           headers: token_headers, params: { status: 'staff_validated', validated_by: 'Support' }.merge(body).to_json
+    end
+
+    it 'validates for an admin token, records the actor, and lets the signer complete without upload' do
+      validate_as_staff
+
+      expect(response).to have_http_status(:ok)
+      expect(record).to have_attributes(state: 'staff_validated', validated_by_user_id: admin.id,
+                                        validated_by_name: 'Support')
+
+      complete!
+      expect(response).to have_http_status(:ok)
+
+      get "/api/ccn/submitters/#{submitter.id}/passport_verification", headers: headers
+      expect(json).to include('outcome' => 'staff_validated', 'validated_by_name' => 'Support')
+    end
+
+    it 'refuses an editor token and a policy block, on the signer or on the origin form' do
+      editor = create(:user, account:, role: User::EDITOR_ROLE)
+      validate_as_staff({}, token_headers: headers.merge('x-auth-token': editor.access_token.token))
+      expect(response).to have_http_status(:forbidden)
+
+      read_with(:other_person)
+      validate_as_staff
+      expect(json['code']).to eq('final_policy_block')
+
+      replacement = create_passport_submission(template, identity)
+      body = { status: 'staff_validated', origin_submitter_id: submitter.id }.to_json
+      post "/api/ccn/submitters/#{replacement.id}/passport_verification", headers:, params: body
+      expect(json['code']).to eq('final_policy_block')
+    end
+  end
+
+  describe 'webhook delivery' do
+    it 'sends the stored payload with event id and fresh file URLs, to this account only, without the slug' do
+      webhook = create(:webhook_url, account:, url: 'https://n8n.example.com/passport',
+                                     events: ['ccn.passport_verification'])
+      create(:webhook_url, account: create(:account), url: 'https://other.example.com/x',
+                           events: ['ccn.passport_verification'])
+      stub_request(:post, 'https://n8n.example.com/passport').to_return(status: 200)
+
+      read_with(:match)
+      entry = record.outcomes.last
+
+      CcnSendPassportWebhookJob.new.perform('record_id' => record.id, 'event_id' => entry['event_id'])
+      job = CcnSendPassportWebhookJob.jobs.find { |j| j['args'].first['webhook_url_id'] == webhook.id }
+      CcnSendPassportWebhookJob.new.perform(job['args'].first)
+
+      expect(stub.with do |req|
+        body = JSON.parse(req.body)
+        body['event_type'] == 'ccn.passport_verification' && body.dig('data', 'event_id') == entry['event_id'] &&
+          body.dig('data', 'outcome') == 'verified' && body.dig('data', 'passport_files', 0, 'url').present? &&
+          body['data']['submitter'].exclude?('slug')
+      end).to have_been_requested.once
+      expect(CcnSendPassportWebhookJob.jobs.count { |j| j['args'].first['webhook_url_id'] }).to eq(1)
+      expect(record.reload.outcomes.last['deliveries'][webhook.id.to_s]).to be_present
+    end
+  end
+
+  it 'deletes the verification row with the submission' do
+    read_with(:match)
+    id = record.id
+
+    submitter.submission.destroy!
+
+    expect(CcnPassportVerification.exists?(id)).to be(false)
+  end
+end

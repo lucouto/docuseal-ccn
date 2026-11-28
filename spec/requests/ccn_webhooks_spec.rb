@@ -77,6 +77,33 @@ describe 'CCN webhooks API' do
     end
   end
 
+  describe 'the fork-only ccn.passport_verification event (specs/004-passport-verification)' do
+    it 'subscribes a webhook to it and still refuses unknown events' do
+      api :post, '/api/ccn/webhooks', { url: 'https://n8n.example.com/passport', events: ['ccn.passport_verification'] }
+
+      expect(response).to have_http_status(:ok)
+      expect(json['events']).to eq(['ccn.passport_verification'])
+
+      api :post, '/api/ccn/webhooks', { url: 'https://n8n.example.com/x', events: ['ccn.nope'] }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(json['error']).to include('ccn.passport_verification')
+    end
+
+    it 'refuses to re-send a ccn.* delivery instead of failing' do
+      webhook = create(:webhook_url, account:, url: 'https://n8n.example.com/hook',
+                                     events: ['ccn.passport_verification'])
+      submitter = create(:submission, :with_submitters, template: create(:template, account:, author: admin))
+                  .submitters.first
+      event = WebhookEvent.create!(webhook_url: webhook, account:, event_type: 'ccn.passport_verification',
+                                   record: submitter, status: 'error')
+
+      api :post, "/api/ccn/webhooks/#{webhook.id}/events/#{event.uuid}/resend"
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
   describe 'deliveries, resend and test' do
     let(:webhook) { create(:webhook_url, account:, url: 'https://n8n.example.com/hook') }
     let(:template) { create(:template, account:, author: admin) }

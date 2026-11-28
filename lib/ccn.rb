@@ -29,4 +29,8 @@ module Ccn
   # A client-caused failure of an administration operation (specs/002-everything-by-api): the message is
   # already translated and goes straight into the 422 body or the MCP tool error.
   AdminInvalid = Class.new(StandardError)
+
+  # Webhook events only the fork emits (specs/004-passport-verification, research R8): accepted on
+  # /api/ccn/webhooks next to upstream's WebhookUrl::EVENTS.
+  WEBHOOK_EVENTS = %w[ccn.passport_verification].freeze
 end

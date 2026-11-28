@@ -25,8 +25,8 @@ describe 'CCN OpenAPI contract (docs/openapi-ccn.json)' do
     expect(document['openapi']).to eq('3.1.0')
     expect(document.dig('components', 'securitySchemes', 'AuthToken')).to eq('type' => 'apiKey', 'in' => 'header',
                                                                              'name' => 'X-Auth-Token')
-    expect(operations.size).to eq(34)
-    expect(operations.map { |op| op[:operation]['operationId'] }.uniq.size).to eq(34)
+    expect(operations.size).to eq(36)
+    expect(operations.map { |op| op[:operation]['operationId'] }.uniq.size).to eq(36)
 
     unrouted = operations.reject { |op| OpenapiContract.routable?(op[:method], op[:path]) }
     expect(unrouted.map { |op| "#{op[:method].upcase} #{op[:path]}" }).to be_empty
@@ -104,7 +104,16 @@ describe 'CCN OpenAPI contract (docs/openapi-ccn.json)' do
         api :put, '/api/ccn/account_logo', { file: png, name: 'logo' }
       }],
       ['get', '/ccn/account_logo', -> { api :get, '/api/ccn/account_logo' }],
-      ['delete', '/ccn/account_logo', -> { api :delete, '/api/ccn/account_logo' }]
+      ['delete', '/ccn/account_logo', -> { api :delete, '/api/ccn/account_logo' }],
+      # 004 passport verification: a signer without a passport step answers outcome none; a passport signer is
+      # validated by staff.
+      ['get', '/ccn/submitters/{id}/passport_verification',
+       -> { api :get, "/api/ccn/submitters/#{submission.submitters.first.id}/passport_verification" }],
+      ['post', '/ccn/submitters/{id}/passport_verification', lambda {
+        signer = create_passport_submission(create_passport_template(account:, author: admin), {})
+        api :post, "/api/ccn/submitters/#{signer.id}/passport_verification",
+            { status: 'staff_validated', validated_by: 'Support' }
+      }]
     ]
 
     documented = operations.map { |op| [op[:method], op[:path]] }

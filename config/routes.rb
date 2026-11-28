@@ -83,6 +83,13 @@ Rails.application.routes.draw do
       get 'account_logo', to: 'ccn_account_logo#show'
       put 'account_logo', to: 'ccn_account_logo#update'
       delete 'account_logo', to: 'ccn_account_logo#destroy'
+      # 004 passport verification (specs/004-passport-verification). The upload path must end in /attachments:
+      # ApiPathConsiderJsonMiddleware forces every other /api request to JSON (research V5).
+      get 'passport_verification', to: 'ccn_passport_verifications#show'
+      post 'passport_verification/attachments', to: 'ccn_passport_verifications#attachments'
+      post 'passport_verification/decision', to: 'ccn_passport_verifications#decision'
+      get 'submitters/:submitter_id/passport_verification', to: 'ccn_submitter_passport_verifications#show'
+      post 'submitters/:submitter_id/passport_verification', to: 'ccn_submitter_passport_verifications#create'
     end
     resources :tools, only: %i[] do
       post :merge, on: :collection

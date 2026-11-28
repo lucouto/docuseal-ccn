@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_08_19_091500) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_190000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -96,6 +96,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_08_19_091500) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "ccn_passport_verifications", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.integer "attempts", default: 0, null: false
+    t.string "blocked_reason"
+    t.datetime "created_at", null: false
+    t.string "current_attempt_id"
+    t.text "data", null: false
+    t.datetime "decided_at"
+    t.integer "failed_readings", default: 0, null: false
+    t.string "field_uuid", null: false
+    t.datetime "last_upload_at"
+    t.text "outcomes", null: false
+    t.string "proposal_id"
+    t.integer "revision", default: 0, null: false
+    t.integer "service_failures", default: 0, null: false
+    t.string "state", default: "pending", null: false
+    t.bigint "submitter_id", null: false
+    t.datetime "updated_at", null: false
+    t.integer "uploads_total", default: 0, null: false
+    t.datetime "validated_at"
+    t.string "validated_by_name"
+    t.bigint "validated_by_user_id"
+    t.string "validation_note", limit: 500
+    t.index ["account_id"], name: "index_ccn_passport_verifications_on_account_id"
+    t.index ["submitter_id"], name: "index_ccn_passport_verifications_on_submitter_id", unique: true
   end
 
   create_table "completed_documents", force: :cascade do |t|
@@ -587,6 +614,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_08_19_091500) do
   add_foreign_key "account_linked_accounts", "accounts", column: "linked_account_id"
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "ccn_passport_verifications", "submitters", on_delete: :cascade
   add_foreign_key "document_generation_events", "submitters"
   add_foreign_key "document_metadata", "accounts"
   add_foreign_key "dynamic_document_versions", "dynamic_documents"

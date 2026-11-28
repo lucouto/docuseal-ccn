@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="relative">
     <div
       v-if="previewUrl"
       class="space-y-2"
@@ -71,6 +71,28 @@
         </button>
       </div>
     </div>
+    <aside
+      v-if="debug"
+      class="pointer-events-none absolute inset-x-1 top-1 max-w-sm rounded bg-black/80 p-1.5 font-mono text-xs leading-tight text-white"
+    >
+      <div>Video {{ debug.videoSize }} · Guide {{ debug.guideSize }}</div>
+      <div>Glare {{ debug.glare }} · Laplacian {{ debug.blur }}</div>
+      <div>OCR {{ debug.state }} · Runs {{ debug.runs }} · Last {{ debug.duration }}</div>
+      <div
+        v-if="debug.error"
+        class="break-all"
+      >
+        {{ debug.error }}
+      </div>
+      <div v-if="debug.result">
+        {{ debug.result }}
+      </div>
+      <pre
+        v-if="debug.text"
+        class="whitespace-pre-wrap break-all"
+        v-text="debug.text"
+      />
+    </aside>
   </div>
 </template>
 
@@ -78,7 +100,7 @@
 /* global __PASSPORT_OCR_PATH__ */
 import { markRaw } from 'vue'
 import passportText from './ccn_passport_i18n'
-import { validTd3 } from './ccn_passport_mrz'
+import { readLikelyPassportMrz, validTd3 } from './ccn_passport_mrz'
 import { BLUR_MIN, GLARE_MAX, glareRatio, laplacianVariance } from './ccn_passport_quality'
 
 const CAMERA_OPTIONS = {
@@ -96,6 +118,9 @@ const CAMERA_ERRORS = {
 }
 const QUALITY_INTERVAL = 250
 const OCR_INTERVAL = 500
+const OCR_MIN_WIDTH = 1400
+const MRZ_CONFIRMATION_WINDOW = 4000
+const MRZ_HINT_DELAY = 6000
 
 export default {
   name: 'CcnPassportViewfinder',
@@ -111,6 +136,8 @@ export default {
       hint: 'scanner_starting',
       previewUrl: '',
       previewBlob: null,
+      debugEnabled: false,
+      debug: null,
       runtime: markRaw({ session: null, worker: null, workerStarting: false, ocrPending: false, disposed: false })
     }
   },
@@ -123,6 +150,7 @@ export default {
     }
   },
   mounted () {
+    this.debugEnabled = new URLSearchParams(window.location.search).get('ccn_debug') === '1'
     document.addEventListener('visibilitychange', this.onVisibility)
     this.startCamera()
   },
@@ -135,6 +163,12 @@ export default {
   },
   methods: {
     tr (key) {
+      if (key === 'scanner_show_mrz') {
+        return String(this.locale || '').toLowerCase().startsWith('fr')
+          ? 'Vérifiez que les deux lignes de caractères au bas de la page sont dans le cadre.'
+          : 'Make sure the two lines of characters at the bottom of the page are inside the frame'
+      }
+
       return passportText(this.locale, key)
     },
     async startCamera () {
@@ -148,12 +182,30 @@ export default {
         context: canvas.getContext('2d', { willReadFrequently: true }),
         lastAnalysis: -Infinity,
         lastOcr: -Infinity,
-        goodFrames: 0,
-        mrzMissing: false
+        firstOcr: null,
+        runs: 0,
+        lastLikely: null
       }
 
       this.runtime.session = session
       this.hint = 'scanner_starting'
+
+      if (this.debugEnabled) {
+        const { workerReady, workerFailed } = this.runtime
+
+        this.debug = {
+          state: workerFailed ? 'failed' : workerReady ? 'ready' : 'loading',
+          error: this.runtime.workerError,
+          videoSize: '—',
+          guideSize: '—',
+          glare: '—',
+          blur: '—',
+          runs: 0,
+          duration: '—',
+          result: '',
+          text: ''
+        }
+      }
 
       try {
         if (!session.context) throw new Error('Canvas unavailable')
@@ -187,7 +239,7 @@ export default {
     async startWorker () {
       const runtime = this.runtime
 
-      if (runtime.worker || runtime.workerStarting) return
+      if (runtime.worker || runtime.workerStarting || runtime.workerFailed) return
 
       runtime.workerStarting = true
 
@@ -202,7 +254,7 @@ export default {
           corePath: __PASSPORT_OCR_PATH__,
           langPath: __PASSPORT_OCR_PATH__,
           workerBlobURL: false,
-          errorHandler: () => this.onWorkerError()
+          errorHandler: (error) => this.onWorkerError(error)
         })
 
         if (runtime.disposed || runtime.workerFailed) {
@@ -212,19 +264,20 @@ export default {
         }
 
         runtime.worker = worker
-        worker.worker.onerror = () => this.onWorkerError()
+        worker.worker.onerror = (error) => this.onWorkerError(error)
         await worker.setParameters({
           tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
           tessedit_pageseg_mode: PSM.SINGLE_BLOCK
         })
         runtime.workerReady = !runtime.workerFailed
-      } catch {
-        this.onWorkerError()
+        if (runtime.workerReady && this.debug) this.debug.state = 'ready'
+      } catch (error) {
+        this.onWorkerError(error)
       } finally {
         runtime.workerStarting = false
       }
     },
-    onWorkerError () {
+    onWorkerError (error) {
       const runtime = this.runtime
 
       if (runtime.workerFailed || runtime.disposed) return
@@ -234,8 +287,14 @@ export default {
       runtime.worker?.terminate()
       runtime.worker = null
 
-      // Keep a manually captured photo available even if OCR fails while showing its preview.
-      if (runtime.session && !this.isCapturing) this.fallback()
+      if (this.debug) {
+        runtime.workerError = String(error?.message || error || 'OCR worker failed').slice(0, 160)
+        this.debug.state = 'failed'
+        this.debug.error = runtime.workerError
+      } else if (runtime.session && !this.isCapturing) {
+        // Keep a manually captured photo available if OCR fails while showing its preview.
+        this.fallback()
+      }
     },
     stopCamera () {
       const session = this.runtime.session
@@ -280,7 +339,8 @@ export default {
 
       const video = this.$refs.video
 
-      if (video.readyState < 2 || !video.videoWidth || time - session.lastAnalysis < QUALITY_INTERVAL) return
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight ||
+          time - session.lastAnalysis < QUALITY_INTERVAL) return
 
       try {
         const region = this.guideRegion()
@@ -303,57 +363,128 @@ export default {
         context.drawImage(video, x, y, width, height, 0, 0, canvas.width, canvas.height)
 
         const image = context.getImageData(0, 0, canvas.width, canvas.height)
+        const glare = glareRatio(image)
+        const blur = laplacianVariance(image)
+        const lastMrzSearch = session.lastLikely?.time ?? session.firstOcr
 
-        if (glareRatio(image) > GLARE_MAX) {
-          this.hint = 'scanner_glare'
-        } else if (laplacianVariance(image) < BLUR_MIN) {
-          this.hint = 'scanner_hold_steady'
-        } else {
-          this.hint = session.mrzMissing ? 'scanner_move_closer' : 'scanner_looking'
-          session.goodFrames++
-
-          if (session.goodFrames >= 2 && this.runtime.workerReady && !this.runtime.ocrPending &&
-              time - session.lastOcr >= OCR_INTERVAL) {
-            session.lastOcr = time
-            this.recognize(session, region)
-          }
-
-          return
+        if (this.debug) {
+          this.debug.videoSize = `${video.videoWidth}×${video.videoHeight}`
+          this.debug.guideSize = `${Math.round(width)}×${Math.round(height)}`
+          this.debug.glare = `${(glare * 100).toFixed(1)}%`
+          this.debug.blur = `${blur.toFixed(1)} (min ${BLUR_MIN})`
         }
 
-        session.goodFrames = 0
+        if (lastMrzSearch !== null && time - lastMrzSearch >= MRZ_HINT_DELAY) {
+          this.hint = 'scanner_show_mrz'
+        } else if (glare > GLARE_MAX) {
+          this.hint = 'scanner_glare'
+        } else if (blur < BLUR_MIN) {
+          this.hint = 'scanner_hold_steady'
+        } else {
+          this.hint = this.runtime.workerFailed ? 'scanner_move_closer' : 'scanner_looking'
+        }
+
+        if (this.runtime.workerReady && !this.runtime.ocrPending && time - session.lastOcr >= OCR_INTERVAL) {
+          session.lastOcr = time
+          session.firstOcr ??= time
+          this.recognize(session, region, glare <= GLARE_MAX && blur >= BLUR_MIN)
+        }
       } catch {
         this.fallback()
       }
     },
-    async recognize (session, region) {
+    ocrInput (photo, region, fullGuide) {
+      const { x, y, width, height } = region
+      const cropHeight = fullGuide ? height : height * 0.45
+      const input = document.createElement('canvas')
+
+      input.width = Math.max(OCR_MIN_WIDTH, Math.round(width))
+      input.height = Math.round(cropHeight * input.width / width)
+
+      const context = input.getContext('2d', { willReadFrequently: true })
+
+      context.drawImage(photo.canvas, x - photo.left, y - photo.top + height - cropHeight,
+        width, cropHeight, 0, 0, input.width, input.height)
+
+      const image = context.getImageData(0, 0, input.width, input.height)
+      const { data } = image
+      let dark = 255
+      let light = 0
+
+      for (let i = 0; i < data.length; i += 4) {
+        const gray = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2])
+
+        data[i] = gray
+        dark = Math.min(dark, gray)
+        light = Math.max(light, gray)
+      }
+
+      const scale = light > dark ? 255 / (light - dark) : 0
+
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = data[i + 1] = data[i + 2] = (data[i] - dark) * scale
+      }
+
+      context.putImageData(image, 0, 0)
+
+      return input
+    },
+    async recognize (session, region, goodQuality) {
       this.runtime.ocrPending = true
+      session.runs++
+
+      const started = performance.now()
+
+      if (this.debug) {
+        this.debug.state = 'running'
+        this.debug.runs = session.runs
+      }
 
       try {
-        const { canvas: photo, left, top } = this.captureFrame(region)
-        const band = document.createElement('canvas')
-        const bandHeight = Math.round(region.height * 0.3)
+        const photo = this.captureFrame(region)
+        const input = this.ocrInput(photo, region, session.runs % 3 === 0)
+        const { data } = await this.runtime.worker.recognize(input)
 
-        band.width = Math.round(region.width)
-        band.height = bandHeight
-        band.getContext('2d').drawImage(photo, region.x - left, region.y - top + region.height - bandHeight,
-          region.width, bandHeight, 0, 0, band.width, band.height)
+        if (this.runtime.session !== session || this.runtime.workerFailed) return
 
-        const { data } = await this.runtime.worker.recognize(band)
+        const time = performance.now()
+        const strict = validTd3(data.text)
+        const evidence = readLikelyPassportMrz(data.text)
+        const likely = evidence?.likely === true
 
-        if (this.runtime.session !== session || this.isCapturing) return
-        if (!validTd3(data.text).valid) {
-          session.mrzMissing = true
+        if (this.debug) {
+          const checks = evidence?.passed.join(', ') || 'none'
 
-          return
+          this.debug.duration = `${Math.round(time - started)} ms`
+          this.debug.result = `validTd3 ${strict.valid} · likely ${likely} · passed ${checks}`
+          this.debug.text = data.text.trim().split(/\r\n?|\n/).filter((line) => line.trim())
+            .slice(-3).map((line) => line.trim().slice(0, 60)).join('\n')
         }
 
+        if (this.isCapturing || (!strict.valid && !likely)) return
+
+        const previous = session.lastLikely
+        const documentNumber = evidence?.documentNumber
+
+        if (!strict.valid) {
+          session.lastLikely = { time, documentNumber, goodQuality, photo: photo.canvas }
+
+          if (!previous || time - previous.time > MRZ_CONFIRMATION_WINDOW ||
+              (documentNumber && previous.documentNumber && documentNumber !== previous.documentNumber)) return
+        }
+
+        const preferred = !strict.valid && !goodQuality && previous?.goodQuality ? previous.photo : photo.canvas
+
         this.mrzVerified = true
-        await this.capture(photo)
-      } catch {
-        this.onWorkerError()
+        await this.capture(preferred)
+      } catch (error) {
+        if (this.debug && this.runtime.session === session) {
+          this.debug.duration = `${Math.round(performance.now() - started)} ms`
+        }
+        this.onWorkerError(error)
       } finally {
         this.runtime.ocrPending = false
+        if (this.debug && this.runtime.workerReady) this.debug.state = 'ready'
       }
     },
     captureFrame ({ x, y, width, height }) {
@@ -403,7 +534,7 @@ export default {
       this.clearPreview()
       this.mrzVerified = false
 
-      if (this.runtime.workerFailed) return this.fallback()
+      if (this.runtime.workerFailed && !this.debugEnabled) return this.fallback()
 
       this.$nextTick(this.startCamera)
     },

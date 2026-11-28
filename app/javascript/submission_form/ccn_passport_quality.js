@@ -1,5 +1,6 @@
 export const GLARE_MAX = 0.05
-export const BLUR_MIN = 100
+// Variance measured on the guide image downscaled to at most 800 pixels wide.
+export const BLUR_MIN = 40
 
 export function glareRatio ({ width, height, data }, threshold = 250) {
   const pixels = width * height

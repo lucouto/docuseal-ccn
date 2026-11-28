@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { validTd3 } from '../../app/javascript/submission_form/ccn_passport_mrz.js'
+import { likelyPassportMrz, validTd3 } from '../../app/javascript/submission_form/ccn_passport_mrz.js'
 
 const first = 'P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<'
 const second = 'L898902C36UTO7408122F1204159ZE184226B<<<<<10'
@@ -47,4 +47,37 @@ test('rejects garbage, cropped lines, and TD1 identity card text', () => {
   for (const input of ['garbage', '<'.repeat(44) + '\n' + '<'.repeat(44), [first.slice(1), second], td1]) {
     assert.deepEqual(validTd3(input), { valid: false, fields: null, errors: ['format'] })
   }
+})
+
+test('recognizes a likely passport with any one corrupted check digit', () => {
+  assert.equal(likelyPassportMrz([first, second]), true)
+
+  for (const index of [9, 19, 27, 43]) {
+    const corrupted = second.slice(0, index) + '7' + second.slice(index + 1)
+
+    assert.equal(likelyPassportMrz([first, corrupted]), true)
+  }
+})
+
+test('recognizes a likely passport despite a noisy name line and unreadable composite digit', () => {
+  const corrupted = second.slice(0, -1) + '?'
+
+  assert.equal(likelyPassportMrz(`PKUTOERIKSS?N\n${corrupted}`), true)
+  assert.equal(likelyPassportMrz(`P«UTOERIKSS?N\n${corrupted}`), true)
+})
+
+test('requires a passport prefix and two field checks for a likely passport', () => {
+  const corrupted = `${second.slice(0, 9)}7${second.slice(10, 19)}7${second.slice(20)}`
+
+  assert.equal(likelyPassportMrz([first, corrupted]), false)
+  assert.equal(likelyPassportMrz(['I<UTOERIKSSON', second]), false)
+  assert.equal(likelyPassportMrz(second), false)
+})
+
+test('does not recognize TD1 identity cards, random OCR text, or a book page as likely passports', () => {
+  const td1 = 'I<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<'
+  const random = 'P<XYZABC\nABC123FGH4ABC1234567M1234567ABCDEFGHIJKLMN89'
+  const page = 'Preface\nPeople had travelled here from distant places.\nPage 3'
+
+  for (const input of [td1, random, page]) assert.equal(likelyPassportMrz(input), false)
 })

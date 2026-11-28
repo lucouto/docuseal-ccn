@@ -322,7 +322,12 @@ after `serialize` became strings; decision specs posted form data where `/api` i
 job pinned to `ubuntu-24.04` (`ubuntu-latest` is 26.04 since Nov 2026 and has no `liblept5`) — this also affects
 `ccn`, which will fail Brakeman on its next push until this lands.
 
-Next: Review A (Codex, diff-only) → fixes → open specs T014/T018/T021/T023/T033 → merge to `ccn` → tag
+Review A done (fresh Claude subagent — Codex's attempt was refused by OpenAI's cyber filter): 9 findings fixed (staff
+validation idempotent + origin bound, template guard on every save, final delivery states, HEIC/PDF byte limit at
+upload, abandoned attempts, blank pins, contracts aligned). Specs T018/T021/T023/T033 added. CI run 46180031748 green
+(696 examples).
+
+Next: merge to `ccn` (needs Luciano's OK) → tag
 `3.2.4-ccn.10-rc.1` → staging (needs `CCN_AZURE_DI_*` set by Luciano on the staging service) → test template.
 Production and templates 8–11 only on Luciano's explicit go. Notion schema change approved (Blocked, Passport
 validated by staff, Corrected, Blocked submitter, Replacement submission) — not applied yet (T048).

@@ -51,7 +51,7 @@ production (T049, T052–T055), templates 8–11 (T057).
 
 ## Review A (after phase 3)
 
-- [ ] T019 Diff-only reviewer on phases 1–3; findings fixed; CI green
+- [x] T019 Diff-only reviewer on phases 1–3; findings fixed; CI green — *done 2026-11-28 on the whole first slice (phases 1–8 code): Codex refused (OpenAI cyber filter), a fresh Claude subagent reviewed; 9 findings fixed, CI run 46180031748 green (696 examples)*
 
 ## Phase 4: US3 — unreadable passport or service down (P1)
 

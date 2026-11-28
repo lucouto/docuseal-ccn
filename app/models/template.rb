@@ -62,6 +62,8 @@ class Template < ApplicationRecord
   serialize :schema, coder: JSON
   serialize :submitters, coder: JSON
 
+  include Ccn::PassportTemplateGuard # CCN fork — 004 passport verification (review A)
+
   has_many_attached :documents
 
   has_many :schema_documents, ->(e) { where(uuid: e.schema.pluck('attachment_uuid')) },

@@ -41,8 +41,13 @@ class CcnSendPassportWebhookJob
     webhook_url = WebhookUrl.find_by(id: params['webhook_url_id'], account_id: record.account_id)
     entry = Array.wrap(record.outcomes).find { |o| o['event_id'] == params['event_id'] }
 
-    return if webhook_url.nil? || webhook_url.url.blank? || entry.nil?
-    return if webhook_url.events.exclude?(EVENT_TYPE)
+    return if entry.nil?
+
+    # A URL removed or unsubscribed since the fan-out will never answer: a final state, so the purge job does not
+    # keep the files forever waiting for it (review A, item 4).
+    if webhook_url.nil? || webhook_url.url.blank? || webhook_url.events.exclude?(EVENT_TYPE)
+      return mark_delivery(record, entry, params['webhook_url_id'], 'dropped')
+    end
 
     attempt = params['attempt'].to_i
 
@@ -52,13 +57,22 @@ class CcnSendPassportWebhookJob
                                                 record: record.submitter, attempt:,
                                                 data: Ccn::PassportWebhookPayload.for_delivery(entry, record.submitter))
 
-    if resp && resp.status.to_i < 400
-      update_deliveries(record, entry['event_id']) do |deliveries|
-        deliveries[webhook_url.id.to_s] = Time.current.iso8601
-      end
+    if (resp && resp.status.to_i < 400) || already_delivered?(webhook_url, entry)
+      mark_delivery(record, entry, webhook_url.id, Time.current.iso8601)
     elsif attempt < MAX_ATTEMPT
       self.class.perform_in((2**attempt).minutes, params.merge('attempt' => attempt + 1))
+    else
+      mark_delivery(record, entry, webhook_url.id, 'failed')
     end
+  end
+
+  # SendWebhookRequest returns nil for an automated retry of an event it already delivered (review A, item 8).
+  def already_delivered?(webhook_url, entry)
+    WebhookEvent.exists?(webhook_url:, uuid: entry['event_id'], status: 'success')
+  end
+
+  def mark_delivery(record, entry, webhook_url_id, value)
+    update_deliveries(record, entry['event_id']) { |deliveries| deliveries[webhook_url_id.to_s] = value }
   end
 
   def update_deliveries(record, event_id)

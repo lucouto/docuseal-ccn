@@ -19,7 +19,8 @@ Marks the signer's passport step as validated by staff (US7, FR-029–FR-031).
 | state not blocked for a policy reason (`expired`, `too_young`, `other_person`) | 422 `final_policy_block` |
 | submitter's template has a `ccn_method: passport` verification field | 422 `no_passport_step` |
 | submitter not completed | 422 `form_completed` |
-| `validated_by` (display name) ≤ 100 chars, `note` ≤ 500 | 422 |
+| `validated_by` (display name) ≤ 100 chars, `note` ≤ 500 | 422 `invalid_value` |
+| `origin_submitter_id` given and ≠ this signer: it exists in the account, is `blocked`, and its revision equals `origin_revision` (required) | 422 `stale_origin` |
 
 Effect: state `staff_validated`; `validated_by_user_id` = the token's user (the authenticated actor, not the caller's
 claim), `validated_by_name`, `validation_note`, `validated_at` stored in `ccn_passport_verifications`; identity pinned
@@ -32,7 +33,7 @@ Response `200 { "state": "staff_validated", "validated_at": "…" }`.
 
 ## GET `/api/ccn/submitters/{id}/passport_verification`
 
-Same payload as the signer GET plus `reading`, `blocked_reason`, `pinned` (identity confirmed by the outcome = `Passport fix.confirmed` for WF2), `validated_by_user_id`, `validated_by_name`, `validated_at`, history of attempts (outcome only); `outcome: "none"` when the signer has no verification yet (WF2 alert, W13). For
+Not the signer payload: `outcome`, `state`, `revision`, `blocked_reason`, `attempts`, `max_attempts`, plus `reading`, `blocked_reason`, `pinned` (identity confirmed by the outcome = `Passport fix.confirmed` for WF2), `validated_by_user_id`, `validated_by_name`, `validated_at`, history of attempts (outcome only); `outcome: "none"` when the signer has no verification yet (WF2 alert, W13). For
 support tooling and the gate scripts.
 
 ## Template configuration

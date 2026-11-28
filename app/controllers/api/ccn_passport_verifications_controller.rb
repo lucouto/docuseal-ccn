@@ -14,6 +14,7 @@ module Api
     MAX_PDF_PAGES = 10
     MIN_UPLOAD_INTERVAL = 20.seconds
     ACCEPTED_TYPES = %w[image/jpeg image/png image/heic image/heif application/pdf].freeze
+    UNSHRINKABLE_TYPES = %w[image/heic image/heif application/pdf].freeze
 
     Refused = Class.new(StandardError) do
       attr_reader :code
@@ -114,10 +115,16 @@ module Api
       content_type = Marcel::MimeType.for(file.tempfile, name: file.original_filename)
 
       raise Refused, 'invalid_file' unless ACCEPTED_TYPES.include?(content_type)
+      # The reading service's byte limit: photos are shrunk to fit, HEIC and PDF cannot be (review A, item 5).
+      raise Refused, 'file_too_large' if UNSHRINKABLE_TYPES.include?(content_type) && file.size > azure_byte_limit
 
       content_type == 'application/pdf' ? check_pdf!(file) : check_pixels!(file, content_type)
     ensure
       file.tempfile.rewind if file.respond_to?(:tempfile)
+    end
+
+    def azure_byte_limit
+      Integer(ENV.fetch('CCN_PASSPORT_MAX_AZURE_BYTES', 4_194_304))
     end
 
     def check_pdf!(file)
@@ -165,7 +172,7 @@ module Api
         nationality: data.dig('reading', 'nationality'),
         last_outcome: Array.wrap(data['attempts_log']).filter_map { |a| a['outcome'] }.last,
         message: message(record)
-      }.compact
+      }.reject { |key, value| value.nil? && key != :blocked_reason }
     end
 
     def labelled_comparison(rows)

@@ -32,7 +32,10 @@ class CcnPassportReadJob
 
   def read(record, attempt_id)
     submitter = record.submitter
-    _, config = Ccn::PassportVerification.load(submitter, create: false)
+    config = load_config(submitter)
+
+    return Ccn::PassportVerification.abandon_attempt!(record, attempt_id) unless config
+
     deadline = Time.current + RUNNING_DEADLINE
 
     mark_running(record, attempt_id)
@@ -53,6 +56,12 @@ class CcnPassportReadJob
   rescue Ccn::PassportReader::ServiceUnavailable
     Ccn::PassportVerification.service_failure!(record, config, attempt_id)
   rescue Ccn::PassportVerification::Stale
+    nil
+  end
+
+  def load_config(submitter)
+    Ccn::PassportVerification.load(submitter, create: false)&.last
+  rescue Ccn::PassportConfig::Invalid
     nil
   end
 

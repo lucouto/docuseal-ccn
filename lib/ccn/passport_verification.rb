@@ -170,7 +170,7 @@ module Ccn
     def pin!(record, submitter, config)
       # The effective values: a pre-filled identity may live only in the snapshot's default values.
       identity = baseline(submitter, config).to_h { |key, value| [config.mapped_uuid(key), value] }
-      pinned = identity.merge(config.file_field_uuid => submitter.values[config.file_field_uuid]).compact
+      pinned = identity.merge(config.file_field_uuid => submitter.values[config.file_field_uuid]).compact_blank
 
       record.data = record.data.merge('pinned' => pinned)
 
@@ -247,6 +247,18 @@ module Ccn
 
         capped = cap!(r, config)
         record_outcome!(r, submitter, *capped) if capped
+      end
+    rescue Stale
+      record
+    end
+
+    # The configuration cannot be read any more (no snapshot and the live template changed — review A, item 7):
+    # the attempt is dropped without counting against the signer instead of staying in `reading` for ever.
+    def abandon_attempt!(record, attempt_id)
+      transition!(record, from: 'reading', attempt_id:) do |r|
+        r.current_attempt_id = nil
+        r.attempts -= 1
+        r.state = 'pending'
       end
     rescue Stale
       record

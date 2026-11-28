@@ -29,13 +29,16 @@ module Api
 
       return refuse('no_passport_step') unless record
       return refuse('final_policy_block') if params[:status] != 'staff_validated'
+      # Idempotent (contracts/staff-api.md): an n8n retry after a timeout gets the stored state.
+      return render_validated(record) if record.state == 'staff_validated'
+      return refuse('invalid_value') if params[:validated_by].to_s.size > 100 || params[:note].to_s.size > 500
 
       check_origin!
 
       Ccn::PassportVerification.staff_validate!(record, config, user: @actor, name: params[:validated_by],
                                                                 note: params[:note])
 
-      render json: { state: 'staff_validated', validated_at: record.reload.validated_at }
+      render_validated(record.reload)
     rescue Ccn::PassportConfig::Invalid
       refuse('no_passport_step')
     rescue Ccn::PassportVerification::NotAllowed
@@ -60,17 +63,29 @@ module Api
       @submitter = Submitter.where(account_id: @actor.account_id).find(params[:submitter_id])
     end
 
-    # The blocked form the decision was taken on (W4): not a policy block, and unchanged since.
+    def render_validated(record)
+      render json: { state: 'staff_validated', validated_at: record.validated_at }
+    end
+
+    # The blocked form the decision was taken on (W4, review A item 2): it must exist in this account, be blocked
+    # for a reason staff may overrule, and be unchanged since the decision (origin_revision required for a
+    # replacement form).
     def check_origin!
-      origin_id = params[:origin_submitter_id].presence || @submitter.id
+      own = CcnPassportVerification.find_by(submitter_id: @submitter.id)
+
+      raise Ccn::PassportVerification::NotAllowed if own&.policy_block?
+
+      origin_id = params[:origin_submitter_id].presence
+
+      return if origin_id.nil? || origin_id.to_i == @submitter.id
+
       origin = Submitter.where(account_id: @actor.account_id).find_by(id: origin_id)
       origin_record = origin && CcnPassportVerification.find_by(submitter_id: origin.id)
 
-      raise Ccn::PassportVerification::NotAllowed if origin_record&.policy_block?
-
-      return unless params[:origin_revision].present? && origin_record
-
-      raise Ccn::PassportVerification::Stale if origin_record.revision != params[:origin_revision].to_i
+      raise Ccn::PassportVerification::Stale if origin_record.nil? || params[:origin_revision].blank?
+      raise Ccn::PassportVerification::NotAllowed if origin_record.policy_block?
+      raise Ccn::PassportVerification::Stale unless origin_record.state == 'blocked' &&
+                                                    origin_record.revision == params[:origin_revision].to_i
     end
 
     def refuse(code)

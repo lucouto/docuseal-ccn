@@ -8,8 +8,9 @@ class CcnPassportPurgeJob
   include Sidekiq::Job
 
   RETENTION = 7.days
+  MAX_RESCHEDULES = 30
 
-  def perform(record_id)
+  def perform(record_id, reschedules = 0)
     record = CcnPassportVerification.find_by(id: record_id)
 
     return unless record
@@ -20,7 +21,9 @@ class CcnPassportPurgeJob
     uuids = due.flat_map { |a| Array.wrap(a['attachment_uuids']) } - keep
 
     return if uuids.empty?
-    return self.class.perform_in(1.day, record_id) if undelivered?(record, uuids)
+    if undelivered?(record, uuids) && reschedules < MAX_RESCHEDULES
+      return self.class.perform_in(1.day, record_id, reschedules + 1)
+    end
 
     record.submitter.attachments.where(uuid: uuids).find_each(&:purge_later)
   end
@@ -30,7 +33,7 @@ class CcnPassportPurgeJob
   def undelivered?(record, uuids)
     Array.wrap(record.outcomes).any? do |outcome|
       Array.wrap(outcome.dig('payload', 'attachment_uuids')).intersect?(uuids) &&
-        outcome['deliveries'].to_h.values.any?(&:nil?)
+        outcome['deliveries'].to_h.values.any?(&:nil?) # 'dropped' and 'failed' are final
     end
   end
 end

@@ -27,12 +27,14 @@ One event per outcome: `verified`, `corrected`, `blocked` (once per `blocked_rea
     "corrected": { "first_names": "Marie Claire" },
     "reading": { "surname": "DUPONT", "first_names": "Marie Claire", "birth_date": "2004-05-17",
                  "passport_number": "12AB34567", "expiry": "2031-09-01", "nationality": "FRA" },
-    "signer_message": "<the text the signer saw, in their language>",
+    "signer_message": { "en": "<what the signer saw>", "fr": "<ce que la personne a vu>" },
     "passport_files": [ { "name": "IMG_1234.HEIC", "url": "<signed storage URL, expires in 24 h>" } ]
   }
 }
 ```
 
+- Delivery states per webhook URL: a timestamp (2xx), `dropped` (URL removed or unsubscribed since), `failed`
+  (11 sends without 2xx) — all final for the file purge.
 - `corrected` present only for `outcome: corrected` (the values written to the form = the values n8n writes to
   Billetweb).
 - `reading` absent when nothing could be read (`unreadable`, `service_unavailable`).
@@ -41,7 +43,7 @@ One event per outcome: `verified`, `corrected`, `blocked` (once per `blocked_rea
   last one processed for that submitter is ignored for Notion/Billetweb writes.
 - `passport_files` URLs are minted at each send (valid 24 h from that send; the stored payload keeps attachment ids — W8); the files themselves are kept at least 7 days after supersession and never
   purged before every subscribed URL answered 2xx. WF5 answers only after Drive and Notion are written, so a 2xx means
-  filed. Manual resend of `ccn.*` events: `/api/ccn/webhooks/.../resend` returns 422 `unsupported_event`; do not use the
+  filed. Manual resend of `ccn.*` events: `/api/ccn/webhooks/.../resend` returns 422 `{error}`; do not use the
   settings page Resend for them (upstream handler, W19).
 
 ## n8n handling (WF5 "Passport outcomes")

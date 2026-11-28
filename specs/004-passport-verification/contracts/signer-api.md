@@ -37,15 +37,22 @@ JSON, which would break multipart (research V5).
 
 Fields: `submitter_slug`, `field_uuid`, `files[]` (1–3 files). Starts a reading.
 
+Before Rails parses the body, `CcnPassportUploadLimit` (config/initializers/zz_ccn_passport.rb) answers **411**
+without `Content-Length` and **413** above 25 MB (`{error, code: "file_too_large"}`, English: the body is not parsed,
+so the form's language is unknown). Then, in order (every refusal a translated 422 `{error, code}`):
+
 | Check (in order) | Failure code |
 |---|---|
-| field is a `verification` field with `ccn_method: passport` of this submitter | `invalid_field` |
-| state allows an upload (not verified / corrected / staff_validated / final block) | `not_allowed` |
-| attempts < max_attempts | `attempts_exhausted` |
+| signer not completed | `form_completed` |
+| not declined, submission not archived/expired, template not archived, 2FA passed | `not_allowed` |
+| field is the signer's `verification` field with `ccn_method: passport` | `invalid_field` |
 | no reading already running | `reading_in_progress` |
-| request `CONTENT_LENGTH` ≤ 25 MB (checked before the body is parsed) | `file_too_large` |
+| state allows an upload (not verified / corrected / staff_validated / corrections proposed / final block) | `not_allowed` |
+| attempts < max_attempts and uploads < 15 | `attempts_exhausted` |
 | ≥ 20 s since the signer's previous upload | `too_soon` |
-| each file: type in JPEG, PNG, HEIC/HEIF, PDF (by content, Marcel); size ≤ 15 MB; image ≤ 40 MP; PDF ≤ 10 pages | `invalid_file` / `file_too_large` |
+| the account does not allow delegation | `delegation_enabled` |
+| 1–3 files | `no_file` / `invalid_file` |
+| each file: type in JPEG, PNG, HEIC/HEIF, PDF (by content, Marcel); ≤ 15 MB; HEIC/HEIF/PDF ≤ the reading service's byte limit (`CCN_PASSPORT_MAX_AZURE_BYTES`, photos are shrunk instead); image ≤ 40 MP; PDF ≤ 10 pages | `invalid_file` / `file_too_large` |
 
 Success `202 { "state": "reading", "attempt_id": "…" }`. Files are stored with `Submitters.create_attachment!`
 (unchanged upstream helper); the reading job and a deadline job (`perform_in 45 s`) are enqueued. At most 3 readings run

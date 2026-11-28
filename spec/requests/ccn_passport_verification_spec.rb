@@ -357,6 +357,67 @@ describe 'CCN passport verification' do
     end
   end
 
+  describe 'review A fixes' do
+    let(:headers) { { 'x-auth-token': admin.access_token.token, 'Content-Type': 'application/json' } }
+
+    def staff_post(signer, body)
+      body = { status: 'staff_validated' }.merge(body).to_json
+      post "/api/ccn/submitters/#{signer.id}/passport_verification", headers:, params: body
+    end
+
+    it 'answers a repeated staff validation with the stored state (idempotent)' do
+      2.times { staff_post(submitter, origin_revision: 0) }
+
+      expect(response).to have_http_status(:ok)
+      expect(json['state']).to eq('staff_validated')
+    end
+
+    it 'requires an existing, blocked, unchanged origin for a replacement form' do
+      3.times { read_with(:unreadable) }
+      expect(record.state).to eq('blocked')
+      replacement = create_passport_submission(template, identity)
+
+      staff_post(replacement, origin_submitter_id: submitter.id)
+      expect(json['code']).to eq('stale_origin')
+
+      staff_post(replacement, origin_submitter_id: 0, origin_revision: 1)
+      expect(json['code']).to eq('stale_origin')
+
+      staff_post(replacement, origin_submitter_id: submitter.id, origin_revision: record.revision)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it 'refuses a template saved without the required flag on the verification field, whatever the route' do
+      fields = template.fields.map { |f| f['type'] == 'verification' ? f.merge('required' => false) : f }
+
+      expect(template.update(fields:)).to be(false)
+      expect(template.errors[:fields].join).to include('read-only and required')
+    end
+
+    it 'refuses a PDF above the reading service byte limit at upload instead of counting a failed reading' do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with('CCN_PASSPORT_MAX_AZURE_BYTES', 4_194_304).and_return('1000')
+
+      upload([Rack::Test::UploadedFile.new(Rails.root.join('spec/fixtures/sample-document.pdf'), 'application/pdf')])
+
+      expect(json['code']).to eq('file_too_large')
+      expect(record.attempts).to eq(0)
+    end
+
+    it 'marks a delivery to a removed webhook URL as dropped, so files can be purged' do
+      webhook = create(:webhook_url, account:, url: 'https://n8n.example.com/p', events: ['ccn.passport_verification'])
+      read_with(:match)
+      entry = record.outcomes.last
+      CcnSendPassportWebhookJob.new.perform('record_id' => record.id, 'event_id' => entry['event_id'])
+      webhook.destroy!
+
+      CcnSendPassportWebhookJob.new.perform('record_id' => record.id, 'event_id' => entry['event_id'],
+                                            'webhook_url_id' => webhook.id, 'attempt' => 0)
+
+      expect(record.reload.outcomes.last['deliveries'][webhook.id.to_s]).to eq('dropped')
+    end
+  end
+
   it 'deletes the verification row with the submission' do
     read_with(:match)
     id = record.id

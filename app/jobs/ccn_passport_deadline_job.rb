@@ -19,7 +19,13 @@ class CcnPassportDeadlineJob
 
     return unless attempt && overdue?(attempt)
 
-    _, config = Ccn::PassportVerification.load(record.submitter, create: false)
+    config = begin
+      Ccn::PassportVerification.load(record.submitter, create: false)&.last
+    rescue Ccn::PassportConfig::Invalid
+      nil
+    end
+
+    return Ccn::PassportVerification.abandon_attempt!(record, attempt_id) unless config
 
     Ccn::PassportVerification.service_failure!(record, config, attempt_id)
   end

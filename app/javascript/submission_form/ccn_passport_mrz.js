@@ -93,6 +93,8 @@ export function validTd3 (lines) {
 // OCR often drops or adds a character in the second line (staging test rc.5, 2026-11-28: "YF116775" read as
 // "YV16775"), which shifts every fixed TD3 position. Find the nationality, birth date, sex and expiry block wherever
 // it sits and check its two check digits; the document number counts only when the ten characters before it agree.
+// Nationality and sex carry no check digit and OCR misreads them ("M" as "H", "BRA" as "3RA", staging test rc.6), so
+// any character is accepted there: the two date check digits and two agreeing reads carry the decision.
 function anchoredChecks (line) {
   for (let index = 0; index + 18 <= line.length; index++) {
     const nationality = repair(line.slice(index, index + 3), LETTERS)
@@ -100,7 +102,7 @@ function anchoredChecks (line) {
     const sex = repair(line[index + 10], LETTERS)
     const expiry = repair(line.slice(index + 11, index + 18), DIGITS)
 
-    if (!/^[A-Z][A-Z<]{2}$/.test(nationality) || !/^[0-9<]{6}[0-9]$/.test(birth) || !/^[MFX<]$/.test(sex) ||
+    if (!/^[A-Z0-9<]{3}$/.test(nationality) || !/^[0-9<]{6}[0-9]$/.test(birth) || !/^[A-Z0-9<]$/.test(sex) ||
         !/^[0-9]{7}$/.test(expiry) || checkDigit(birth.slice(0, 6)) !== birth[6] ||
         checkDigit(expiry.slice(0, 6)) !== expiry[6]) continue
 
@@ -124,7 +126,7 @@ function positionalChecks (line) {
   const dataLine = repairDataLine(line)
 
   // The unchecked positions may contain OCR noise, but the TD3 field offsets must line up.
-  if (!/^[A-Z0-9<]{9}.[A-Z][A-Z<]{2}[A-Z0-9<]{6}.[MFX<][A-Z0-9<]{6}.{17}$/.test(dataLine)) return null
+  if (!/^[A-Z0-9<]{9}.[A-Z0-9<]{9}.[A-Z0-9<]{7}.{17}$/.test(dataLine)) return null
 
   const checks = dataChecks(dataLine)
   const passed = checks.filter(([, ok]) => ok).map(([field]) => field)

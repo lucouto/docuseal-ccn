@@ -97,3 +97,13 @@ test('recognizes a likely passport when OCR drops or adds a character in the sec
   assert.equal(readLikelyPassportMrz([first, second]).key, '740812120415')
   assert.notEqual(readLikelyPassportMrz([first, dropped.replace('7408122', '7408123')])?.likely, true)
 })
+
+test('recognizes a likely passport when OCR misreads the sex or nationality', () => {
+  for (const line of [second.replace('7408122F', '7408122H'), second.replace('UTO7408', '3TO7408'),
+    second.replace('L898902C36UTO7408122F', 'L89892C36U3O7408122H')]) {
+    const evidence = readLikelyPassportMrz([first, line])
+
+    assert.equal(evidence.likely, true)
+    assert.equal(evidence.key, '740812120415')
+  }
+})

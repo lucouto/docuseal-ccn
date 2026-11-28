@@ -90,25 +90,62 @@ export function validTd3 (lines) {
   return invalidPair || { valid: false, fields: null, errors: ['format'] }
 }
 
+// OCR often drops or adds a character in the second line (staging test rc.5, 2026-11-28: "YF116775" read as
+// "YV16775"), which shifts every fixed TD3 position. Find the nationality, birth date, sex and expiry block wherever
+// it sits and check its two check digits; the document number counts only when the ten characters before it agree.
+function anchoredChecks (line) {
+  for (let index = 0; index + 18 <= line.length; index++) {
+    const nationality = repair(line.slice(index, index + 3), LETTERS)
+    const birth = repair(line.slice(index + 3, index + 10), DIGITS)
+    const sex = repair(line[index + 10], LETTERS)
+    const expiry = repair(line.slice(index + 11, index + 18), DIGITS)
+
+    if (!/^[A-Z][A-Z<]{2}$/.test(nationality) || !/^[0-9<]{6}[0-9]$/.test(birth) || !/^[MFX<]$/.test(sex) ||
+        !/^[0-9]{7}$/.test(expiry) || checkDigit(birth.slice(0, 6)) !== birth[6] ||
+        checkDigit(expiry.slice(0, 6)) !== expiry[6]) continue
+
+    const number = index >= 10 ? line.slice(index - 10, index) : ''
+    const documentOk = DOCUMENT_NUMBER.test(number.slice(0, 9)) && checkDigit(number.slice(0, 9)) === repair(number[9], DIGITS)
+
+    return {
+      fieldCount: documentOk ? 3 : 2,
+      passed: [...(documentOk ? ['documentNumber'] : []), 'birthDate', 'expiryDate'],
+      documentNumber: documentOk ? number.slice(0, 9).replace(/<+$/, '') : null,
+      key: birth.slice(0, 6) + expiry.slice(0, 6)
+    }
+  }
+
+  return null
+}
+
+function positionalChecks (line) {
+  if (line.length !== 44) return null
+
+  const dataLine = repairDataLine(line)
+
+  // The unchecked positions may contain OCR noise, but the TD3 field offsets must line up.
+  if (!/^[A-Z0-9<]{9}.[A-Z][A-Z<]{2}[A-Z0-9<]{6}.[MFX<][A-Z0-9<]{6}.{17}$/.test(dataLine)) return null
+
+  const checks = dataChecks(dataLine)
+  const passed = checks.filter(([, ok]) => ok).map(([field]) => field)
+  const datesOk = passed.includes('birthDate') && passed.includes('expiryDate')
+
+  return {
+    fieldCount: checks.slice(0, FIELD_CHECK_COUNT).filter(([, ok]) => ok).length,
+    passed,
+    documentNumber: passed.includes('documentNumber') ? dataLine.slice(0, 9).replace(/<+$/, '') : null,
+    key: datesOk ? dataLine.slice(13, 19) + dataLine.slice(21, 27) : null
+  }
+}
+
 export function readLikelyPassportMrz (lines) {
   let sawPassportLine = false
   let best = null
 
   for (const line of normalizedLines(lines)) {
-    const dataLine = line.length === 44 ? repairDataLine(line) : ''
-
-    // The unchecked positions may contain OCR noise, but the TD3 field offsets must line up.
-    if (sawPassportLine && /^[A-Z0-9<]{9}.[A-Z][A-Z<]{2}[A-Z0-9<]{6}.[MFX<][A-Z0-9<]{6}.{17}$/.test(dataLine)) {
-      const checks = dataChecks(dataLine)
-      const passed = checks.filter(([, passed]) => passed).map(([field]) => field)
-      const fieldCount = checks.slice(0, FIELD_CHECK_COUNT).filter(([, passed]) => passed).length
-
-      if (!best || fieldCount > best.fieldCount) {
-        best = {
-          fieldCount,
-          passed,
-          documentNumber: passed.includes('documentNumber') ? dataLine.slice(0, 9).replace(/<+$/, '') : null
-        }
+    if (sawPassportLine) {
+      for (const candidate of [positionalChecks(line), anchoredChecks(line)]) {
+        if (candidate && (!best || candidate.fieldCount > best.fieldCount)) best = candidate
       }
     }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { likelyPassportMrz, validTd3 } from '../../app/javascript/submission_form/ccn_passport_mrz.js'
+import { likelyPassportMrz, readLikelyPassportMrz, validTd3 } from '../../app/javascript/submission_form/ccn_passport_mrz.js'
 
 const first = 'P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<'
 const second = 'L898902C36UTO7408122F1204159ZE184226B<<<<<10'
@@ -80,4 +80,20 @@ test('does not recognize TD1 identity cards, random OCR text, or a book page as 
   const page = 'Preface\nPeople had travelled here from distant places.\nPage 3'
 
   for (const input of [td1, random, page]) assert.equal(likelyPassportMrz(input), false)
+})
+
+test('recognizes a likely passport when OCR drops or adds a character in the second line', () => {
+  const dropped = second.replace('L898902C3', 'L89892C3')
+  const added = second.replace('L898902C3', 'L8989022C3')
+
+  for (const line of [dropped, added, `  ${dropped.slice(0, 40)}`]) {
+    const evidence = readLikelyPassportMrz([first, line])
+
+    assert.equal(evidence.likely, true)
+    assert.deepEqual(evidence.passed, ['birthDate', 'expiryDate'])
+    assert.equal(evidence.key, '740812120415')
+  }
+
+  assert.equal(readLikelyPassportMrz([first, second]).key, '740812120415')
+  assert.notEqual(readLikelyPassportMrz([first, dropped.replace('7408122', '7408123')])?.likely, true)
 })

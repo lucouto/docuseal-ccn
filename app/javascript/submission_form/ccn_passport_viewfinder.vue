@@ -356,6 +356,13 @@ export default {
           tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
           tessedit_pageseg_mode: PSM.SINGLE_BLOCK
         })
+        // The engine's first recognition is slow (15 s on an iPhone, staging test rc.5): pay it on a blank image
+        // while the person is still placing the passport.
+        const blank = document.createElement('canvas')
+
+        blank.width = 64
+        blank.height = 16
+        await worker.recognize(blank)
         runtime.workerReady = !runtime.workerFailed
         if (runtime.workerReady && this.debug) this.debug.state = 'ready'
       } catch (error) {
@@ -480,10 +487,10 @@ export default {
         this.fallback()
       }
     },
-    ocrInput (photo, region, fullGuide) {
+    ocrInput (photo, region) {
       // The band runs past the guide's bottom and sides into captureFrame's margin, so a second line lying on the
-      // guide's edge is still read (staging test rc.5, 2026-11-28).
-      const sourceTop = Math.max(0, Math.round(region.y - photo.top + (fullGuide ? 0 : region.height * 0.5)))
+      // guide's edge is still read. The whole guide is no longer read: it took up to 9 s (staging test rc.5).
+      const sourceTop = Math.max(0, Math.round(region.y - photo.top + region.height * 0.4))
       const sourceWidth = photo.canvas.width
       const sourceHeight = photo.canvas.height - sourceTop
       const input = document.createElement('canvas')
@@ -531,7 +538,7 @@ export default {
 
       try {
         const photo = this.captureFrame(region)
-        const input = this.ocrInput(photo, region, session.runs % 3 === 0)
+        const input = this.ocrInput(photo, region)
         const { data } = await this.runtime.worker.recognize(input)
 
         if (this.runtime.session !== session || this.runtime.workerFailed) return
@@ -553,13 +560,14 @@ export default {
         if (this.isCapturing || (!strict.valid && !likely)) return
 
         const previous = session.lastLikely
-        const documentNumber = evidence?.documentNumber
+        // Birth and expiry dates identify the passport across two reads; the document number is often misread.
+        const key = evidence?.key
 
         if (!strict.valid) {
-          session.lastLikely = { time, documentNumber, goodQuality, photo: photo.canvas }
+          session.lastLikely = { time, key, goodQuality, photo: photo.canvas }
 
           if (!previous || time - previous.time > MRZ_CONFIRMATION_WINDOW ||
-              (documentNumber && previous.documentNumber && documentNumber !== previous.documentNumber)) return
+              (key && previous.key && key !== previous.key)) return
         }
 
         const preferred = !strict.valid && !goodQuality && previous?.goodQuality ? previous.photo : photo.canvas

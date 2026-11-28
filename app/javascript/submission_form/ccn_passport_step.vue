@@ -89,6 +89,13 @@
       >
         {{ notice }}
       </div>
+      <div
+        v-if="scannerNotice"
+        class="alert mb-3"
+        role="status"
+      >
+        {{ scannerNotice }}
+      </div>
       <p class="px-1 mb-3 field-description-text">
         {{ field.description || tr('guidance') }}
       </p>
@@ -108,11 +115,31 @@
         multiple
         @change="onFiles"
       >
-      <div class="flex flex-col gap-2">
+      <component
+        :is="viewfinder"
+        v-if="viewfinder"
+        :locale="locale"
+        @captured="onCaptured"
+        @fallback="onScannerFallback"
+        @cancel="viewfinder = null"
+      />
+      <div
+        v-show="!viewfinder"
+        class="flex flex-col gap-2"
+      >
+        <button
+          v-if="canScan"
+          type="button"
+          class="base-button w-full"
+          :disabled="isSending || openingViewfinder"
+          @click="openViewfinder"
+        >
+          {{ tr(openingViewfinder ? 'scanner_starting' : 'scan_passport') }}
+        </button>
         <button
           v-if="isTouch"
           type="button"
-          class="base-button w-full"
+          :class="canScan ? 'white-button w-full' : 'base-button w-full'"
           :disabled="isSending"
           @click="$refs.cameraInput.click()"
         >
@@ -120,7 +147,7 @@
         </button>
         <button
           type="button"
-          :class="isTouch ? 'white-button w-full' : 'base-button w-full'"
+          :class="isTouch || canScan ? 'white-button w-full' : 'base-button w-full'"
           :disabled="isSending"
           @click="$refs.fileInput.click()"
         >
@@ -130,6 +157,7 @@
       </div>
       <div
         v-if="!isTouch"
+        v-show="!viewfinder"
         class="mt-4 flex items-center gap-4"
       >
         <canvas
@@ -145,6 +173,7 @@
 
 <script>
 import { IconInnerShadowTop, IconCircleCheck } from '@tabler/icons-vue'
+import { markRaw } from 'vue'
 import passportText from './ccn_passport_i18n'
 
 // CCN fork — 004 passport verification (specs/004-passport-verification, contracts/signer-api.md). The server holds
@@ -171,12 +200,18 @@ export default {
       payload: {},
       isSending: false,
       notice: '',
-      pollTimer: null
+      pollTimer: null,
+      viewfinder: null,
+      openingViewfinder: false,
+      scannerNotice: ''
     }
   },
   computed: {
     isTouch () {
       return window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window
+    },
+    canScan () {
+      return typeof navigator.mediaDevices?.getUserMedia === 'function'
     },
     isSettled () {
       return SETTLED.includes(this.state)
@@ -270,12 +305,37 @@ export default {
         }
       })
     },
-    async onFiles (event) {
+    async openViewfinder () {
+      this.scannerNotice = ''
+      this.openingViewfinder = true
+
+      try {
+        const { default: viewfinder } = await import(/* webpackChunkName: "passport-viewfinder" */ './ccn_passport_viewfinder.vue')
+
+        if (!this.isSending) this.viewfinder = markRaw(viewfinder)
+      } catch {
+        this.onScannerFallback('scanner_unavailable')
+      } finally {
+        this.openingViewfinder = false
+      }
+    },
+    onScannerFallback (reason) {
+      this.viewfinder = null
+      this.scannerNotice = this.tr(reason)
+    },
+    onCaptured (blob) {
+      this.viewfinder = null
+      this.uploadFiles([new File([blob], 'passport-scan.jpg', { type: 'image/jpeg' })])
+    },
+    onFiles (event) {
       const files = Array.from(event.target.files || []).slice(0, 3)
 
       event.target.value = ''
 
-      if (!files.length) return
+      this.uploadFiles(files)
+    },
+    async uploadFiles (files) {
+      if (!files.length || this.isSending) return
 
       const formData = new FormData()
 
@@ -286,6 +346,7 @@ export default {
 
       this.isSending = true
       this.notice = ''
+      this.scannerNotice = ''
 
       try {
         const resp = await fetch(this.url('/attachments'), { method: 'POST', body: formData, ...this.fetchOptions })

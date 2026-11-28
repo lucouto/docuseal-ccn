@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { validTd3 } from '../../app/javascript/submission_form/ccn_passport_mrz.js'
+
+const first = 'P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<'
+const second = 'L898902C36UTO7408122F1204159ZE184226B<<<<<10'
+const expected = {
+  documentNumber: 'L898902C3',
+  nationality: 'UTO',
+  birthDate: '740812',
+  sex: 'F',
+  expiryDate: '120415',
+  surname: 'ERIKSSON',
+  givenNames: 'ANNA MARIA'
+}
+
+test('validates the ICAO TD3 specimen and parses its fields', () => {
+  assert.deepEqual(validTd3([first, second]), { valid: true, fields: expected, errors: [] })
+})
+
+test('rejects a wrong document number, birth date, expiry or composite check digit', () => {
+  for (const [index, field] of [[9, 'documentNumber'], [19, 'birthDate'], [27, 'expiryDate'], [43, 'composite']]) {
+    const corrupted = second.slice(0, index) + '7' + second.slice(index + 1)
+    const result = validTd3([first, corrupted])
+
+    assert.equal(result.valid, false)
+    assert.ok(result.errors.includes(field))
+  }
+})
+
+test('repairs OCR confusions only in positional digit and letter fields', () => {
+  const firstOcr = first.replace('ERIKSSON', 'ER1K550N').replace(/</g, '‹')
+  const secondOcr = 'L898902C3GUT074OBLZZFIZQ4IS9ZE184226B<<<<<LQ'
+
+  assert.deepEqual(validTd3([firstOcr, secondOcr]), { valid: true, fields: expected, errors: [] })
+  assert.equal(validTd3([first, second.replace('L898902', 'L8989O2')]).valid, false)
+})
+
+test('finds the MRZ among other OCR lines', () => {
+  assert.deepEqual(validTd3(`PASSPORT\r\n${first}\r\n\r\n${second}\r\n123456`),
+    { valid: true, fields: expected, errors: [] })
+})
+
+test('rejects garbage, cropped lines, and TD1 identity card text', () => {
+  const td1 = 'I<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<'
+
+  for (const input of ['garbage', '<'.repeat(44) + '\n' + '<'.repeat(44), [first.slice(1), second], td1]) {
+    assert.deepEqual(validTd3(input), { valid: false, fields: null, errors: ['format'] })
+  }
+})

@@ -1,6 +1,20 @@
-const { generateWebpackConfig, merge } = require('shakapacker')
+const { config, generateWebpackConfig, merge } = require('shakapacker')
 const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin
 const { VueLoaderPlugin } = require('vue-loader')
+const { readFile } = require('node:fs/promises')
+const { basename } = require('node:path')
+const { Compilation, DefinePlugin, sources } = require('webpack')
+
+const passportOcrPath = 'passport-ocr/v7.0.0-eng1.0.0/'
+const passportOcrFiles = [
+  'tesseract.js/dist/worker.min.js',
+  'tesseract.js/dist/worker.min.js.LICENSE.txt',
+  // The legacy recognizer uses these self-contained WASM builds. Tesseract chooses one at runtime.
+  'tesseract.js-core/tesseract-core.wasm.js',
+  'tesseract.js-core/tesseract-core-simd.wasm.js',
+  'tesseract.js-core/tesseract-core-relaxedsimd.wasm.js',
+  '@tesseract.js-data/eng/4.0.0/eng.traineddata.gz'
+].map((file) => require.resolve(file))
 
 const configs = generateWebpackConfig({
   resolve: {
@@ -35,7 +49,23 @@ const configs = generateWebpackConfig({
   },
   plugins: [
     process.env.BUNDLE_ANALYZE && new BundleAnalyzerPlugin(),
-    new VueLoaderPlugin()
+    new VueLoaderPlugin(),
+    new DefinePlugin({ __PASSPORT_OCR_PATH__: JSON.stringify(config.publicPathWithoutCDN + passportOcrPath) }),
+    {
+      apply (compiler) {
+        compiler.hooks.thisCompilation.tap('PassportOcrAssets', (compilation) => {
+          compilation.hooks.processAssets.tapPromise({
+            name: 'PassportOcrAssets',
+            stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL
+          }, () => Promise.all(passportOcrFiles.map(async (file) => {
+            compilation.fileDependencies.add(file)
+            compilation.emitAsset(passportOcrPath + basename(file), new sources.RawSource(await readFile(file)), {
+              minimized: true
+            })
+          })))
+        })
+      }
+    }
   ].filter(Boolean)
 })
 

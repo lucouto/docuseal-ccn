@@ -305,6 +305,58 @@ describe 'CCN passport verification' do
     end
   end
 
+  describe 'limits, retention, payload and old forms' do
+    it 'blocks for good when the last allowed attempt settles without success (attempt cap)' do
+      template.update!(fields: template.fields.map do |f|
+        f['type'] == 'verification' ? f.deep_merge('preferences' => { 'ccn_passport' => { 'max_attempts' => 2 } }) : f
+      end)
+
+      2.times { read_with(:unreadable) }
+
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'attempts_exhausted')
+      upload
+      expect(json['code']).to eq('not_allowed')
+    end
+
+    it 'purges the files of a superseded attempt after the retention window, keeping the settled ones' do
+      read_with(:unreadable)
+      read_with(:match)
+      settled = record.data['settled_attachment_uuids']
+
+      expect(submitter.attachments.count).to eq(2)
+
+      travel CcnPassportPurgeJob::RETENTION + 1.day do
+        CcnPassportPurgeJob.new.perform(record.id)
+      end
+
+      expect(submitter.attachments.reload.pluck(:uuid)).to eq(settled)
+    end
+
+    it 'stores a blocked payload with the signer message, the reading and the template test flag' do
+      read_with(:expired)
+      payload = record.outcomes.last['payload']
+
+      expect(payload).to include('outcome' => 'blocked', 'blocked_reason' => 'expired',
+                                 'submission_id' => submitter.submission_id)
+      expect(payload['template']).to include('id' => template.id, 'test' => true)
+      expect(payload['signer_message']['en']).to include('10/02/2028')
+      expect(payload['signer_message']['fr']).to include('10/02/2028')
+      expect(payload['reading']).to include('passport_number' => '12AB34568')
+      expect(payload['reading']).not_to have_key('confidence')
+      expect(payload['attachment_uuids']).to eq(record.data['settled_attachment_uuids'])
+      expect(payload['submitter']).not_to have_key('slug')
+    end
+
+    it 'leaves a form whose snapshot predates the passport field on the upstream flow' do
+      submitter.submission.update!(template_fields: template.fields.reject { |f| f['type'] == 'verification' })
+
+      complete!
+
+      expect(response).to have_http_status(:ok)
+      expect(CcnPassportVerification.exists?(submitter_id: submitter.id)).to be(false)
+    end
+  end
+
   it 'deletes the verification row with the submission' do
     read_with(:match)
     id = record.id

@@ -48,17 +48,27 @@
         >
           <!-- Outline of a passport identity page (ICAO TD3, 125 × 88 mm): photo on the left, the two lines of
                characters at the bottom. Shows the person how to place the page (staging test, 2026-11-28). -->
+          <!-- The page sits inside a margin so the person leaves room around it: filling the frame edge to edge
+               put the second line on the frame's edge and it was not read (staging test rc.5, 2026-11-28). -->
           <svg
-            viewBox="0 0 125 88"
+            viewBox="-8 -7 141 102"
             preserveAspectRatio="none"
-            class="h-full w-full transition-opacity duration-300"
-            :class="mrzVerified ? 'text-green-400 opacity-80' : 'text-white opacity-[0.45]'"
+            class="h-full w-full drop-shadow-[0_0_1px_rgba(0,0,0,0.9)] transition-opacity duration-300"
+            :class="mrzVerified ? 'text-green-400 opacity-90' : 'text-white opacity-60'"
           >
             <g
               fill="none"
               stroke="currentColor"
               stroke-width="0.6"
             >
+              <rect
+                x="0"
+                y="0"
+                width="125"
+                height="88"
+                rx="3"
+                stroke-width="0.8"
+              />
               <rect
                 x="6"
                 y="18"
@@ -471,17 +481,19 @@ export default {
       }
     },
     ocrInput (photo, region, fullGuide) {
-      const { x, y, width, height } = region
-      const cropHeight = fullGuide ? height : height * 0.45
+      // The band runs past the guide's bottom and sides into captureFrame's margin, so a second line lying on the
+      // guide's edge is still read (staging test rc.5, 2026-11-28).
+      const sourceTop = Math.max(0, Math.round(region.y - photo.top + (fullGuide ? 0 : region.height * 0.5)))
+      const sourceWidth = photo.canvas.width
+      const sourceHeight = photo.canvas.height - sourceTop
       const input = document.createElement('canvas')
 
-      input.width = Math.max(OCR_MIN_WIDTH, Math.round(width))
-      input.height = Math.round(cropHeight * input.width / width)
+      input.width = Math.max(OCR_MIN_WIDTH, sourceWidth)
+      input.height = Math.round(sourceHeight * input.width / sourceWidth)
 
       const context = input.getContext('2d', { willReadFrequently: true })
 
-      context.drawImage(photo.canvas, x - photo.left, y - photo.top + height - cropHeight,
-        width, cropHeight, 0, 0, input.width, input.height)
+      context.drawImage(photo.canvas, 0, sourceTop, sourceWidth, sourceHeight, 0, 0, input.width, input.height)
 
       const image = context.getImageData(0, 0, input.width, input.height)
       const { data } = image
@@ -566,10 +578,10 @@ export default {
     },
     captureFrame ({ x, y, width, height }) {
       const video = this.$refs.video
-      const left = Math.max(0, Math.floor(x - width * 0.05))
-      const top = Math.max(0, Math.floor(y - height * 0.05))
-      const right = Math.min(video.videoWidth, Math.ceil(x + width * 1.05))
-      const bottom = Math.min(video.videoHeight, Math.ceil(y + height * 1.05))
+      const left = Math.max(0, Math.floor(x - width * 0.06))
+      const top = Math.max(0, Math.floor(y - height * 0.08))
+      const right = Math.min(video.videoWidth, Math.ceil(x + width * 1.06))
+      const bottom = Math.min(video.videoHeight, Math.ceil(y + height * 1.08))
       const canvas = document.createElement('canvas')
 
       canvas.width = right - left

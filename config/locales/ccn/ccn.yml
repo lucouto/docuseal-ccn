@@ -104,6 +104,7 @@ en:
   ccn_passport_msg_blocked_too_young: 'Participants must be born on or before 31/12/2008. Our team has been informed and will contact you.'
   ccn_passport_msg_blocked_other_person: 'This passport does not seem to match the person registered. Our team has been informed and will contact you.'
   ccn_passport_msg_blocked_attempts_exhausted: 'Too many attempts. Our team has been informed and will contact you.'
+  ccn_passport_msg_blocked_needs_review: 'Your form and your passport need to be checked by our team before you can sign. We have been informed and will contact you.'
 
 fr:
   ccn_not_available_yet: Pas encore disponible sur cette instance
@@ -209,3 +210,4 @@ fr:
   ccn_passport_msg_blocked_too_young: 'Les participants doivent être nés au plus tard le 31/12/2008. Notre équipe est prévenue et vous contactera.'
   ccn_passport_msg_blocked_other_person: 'Ce passeport ne semble pas correspondre à la personne inscrite. Notre équipe est prévenue et vous contactera.'
   ccn_passport_msg_blocked_attempts_exhausted: 'Trop de tentatives. Notre équipe est prévenue et vous contactera.'
+  ccn_passport_msg_blocked_needs_review: 'Votre bulletin et votre passeport doivent être vérifiés par notre équipe avant la signature. Elle est prévenue et vous contactera.'

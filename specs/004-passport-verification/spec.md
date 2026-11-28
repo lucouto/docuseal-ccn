@@ -297,6 +297,9 @@ reference, reason, values read vs form values, and the two links.
   Notion are updated.
 - **FR-017**: Refuse → signing is blocked, support is notified, Notion marked "Blocked".
 - **FR-018**: Surname and date of birth both differ → no correction proposed; blocked; support notified; Notion "Blocked".
+- **FR-018b** (review C, 2026-11-28): corrections are proposed only when the surname or the birth date already matches the
+  form; differences without that anchor (e.g. a blank birth date and a different surname, or a blank identity) →
+  blocked `needs_review` (staff may validate), support notified.
 - **FR-019**: Passport expired or expiring before the pack's required date (Pack 1: 10/02/2028; Pack 2: 08/02/2028), or
   date of birth after 31/12/2008 → blocked with the matching message ("renew your passport" with the date, or the age
   rule); support notified; Notion "Blocked". The required dates MUST be configuration, not code.

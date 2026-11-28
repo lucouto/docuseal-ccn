@@ -123,7 +123,7 @@ module Ccn
         record.proposal_id = SecureRandom.uuid
         record.data = record.data.merge('proposed' => result.proposed)
         nil
-      when :expired, :too_young, :other_person then block!(record, result.verdict.to_s)
+      when :expired, :too_young, :other_person, :needs_review then block!(record, result.verdict.to_s)
       else unreadable!(record, config)
       end.then { |outcome| cap!(record, config) || outcome }
     end
@@ -159,7 +159,7 @@ module Ccn
     end
 
     def verify!(record, submitter, config, corrected_fields:, method: 'passport', extra: {})
-      pin!(record, submitter, config)
+      pin!(record, submitter, config, keep_blank: method == 'staff')
       SubmissionEvent.create!(submitter:, event_type: 'complete_verification',
                               data: { method:, corrected_fields: }.merge(extra))
 
@@ -167,10 +167,12 @@ module Ccn
     end
 
     # The identity the outcome confirmed, restored on every later save (Ccn::PassportPin, research V1).
-    def pin!(record, submitter, config)
+    # keep_blank: after a staff validation, a blank identity field stays blank (review C) — the signer cannot fill it.
+    def pin!(record, submitter, config, keep_blank: false)
       # The effective values: a pre-filled identity may live only in the snapshot's default values.
       identity = baseline(submitter, config).to_h { |key, value| [config.mapped_uuid(key), value] }
-      pinned = identity.merge(config.file_field_uuid => submitter.values[config.file_field_uuid]).compact_blank
+      pinned = identity.merge(config.file_field_uuid => submitter.values[config.file_field_uuid])
+      pinned = keep_blank ? pinned.transform_values(&:to_s) : pinned.compact_blank
 
       record.data = record.data.merge('pinned' => pinned)
 

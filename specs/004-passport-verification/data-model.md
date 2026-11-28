@@ -38,7 +38,7 @@ every rule in the table. Invalid → 422 translated.
 | `account_id` | bigint, indexed | scoping, concurrency counter |
 | `field_uuid` | string | the verification field |
 | `state` | string | `pending reading verified corrections_proposed corrected blocked staff_validated` |
-| `blocked_reason` | string, null | `refused unreadable service_unavailable expired too_young other_person attempts_exhausted` |
+| `blocked_reason` | string, null | `refused unreadable service_unavailable expired too_young other_person attempts_exhausted needs_review` |
 | `revision` | integer | +1 on every transition; checked under lock (V10) |
 | `attempts` | integer | readings sent (service failures not counted) |
 | `uploads_total` | integer | every upload incl. refunded ones; hard cap 15 (W9) |

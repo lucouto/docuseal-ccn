@@ -77,7 +77,7 @@ module Api
 
       origin_id = params[:origin_submitter_id].presence
 
-      return if origin_id.nil? || origin_id.to_i == @submitter.id
+      return check_own_form!(own) if origin_id.nil? || origin_id.to_i == @submitter.id
 
       origin = Submitter.where(account_id: @actor.account_id).find_by(id: origin_id)
       origin_record = origin && CcnPassportVerification.find_by(submitter_id: origin.id)
@@ -87,6 +87,18 @@ module Api
       raise Ccn::PassportVerification::Stale unless origin_record.state == 'blocked' &&
                                                     params[:origin_revision].present? &&
                                                     origin_record.revision == params[:origin_revision].to_i
+    end
+
+    # Validating the signer's own form (review C): only a blocked form, or one nobody has started; and still at the
+    # revision the decision was taken on when origin_revision is sent.
+    def check_own_form!(own)
+      return if own.nil?
+
+      untouched = own.state == 'pending' && own.uploads_total.zero?
+
+      raise Ccn::PassportVerification::Stale unless own.state == 'blocked' || untouched
+      raise Ccn::PassportVerification::Stale if params[:origin_revision].present? &&
+                                                own.revision != params[:origin_revision].to_i
     end
 
     def refuse(code)

@@ -106,7 +106,7 @@ module Ccn
       verdict ||= if rows.any? { |row| row[:status] == 'unreadable' }
                     :unreadable
                   elsif rows.any? { |row| row[:status] == 'differs' }
-                    :differs
+                    anchored?(rows) ? :differs : :needs_review
                   else
                     :match
                   end
@@ -129,6 +129,12 @@ module Ccn
 
       { field: field.to_s, form_value: form_value&.slice(0, 200),
         passport_value: reading.readable? ? reading.value[0, 200] : nil, status: }
+    end
+
+    # Corrections are only proposed when the surname or the birth date already matches the form (review C): otherwise a
+    # blank or different identity could be replaced by another person's without anyone looking.
+    def anchored?(rows)
+      rows.any? { |row| IDENTITY_FIELDS.include?(row[:field]) && row[:status] == 'match' }
     end
 
     def policy_verdict(fields, rows, config)

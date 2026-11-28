@@ -34,9 +34,9 @@
 #
 class CcnPassportVerification < ApplicationRecord
   STATES = %w[pending reading verified corrections_proposed corrected blocked staff_validated].freeze
-  BLOCKED_REASONS = %w[refused unreadable service_unavailable expired too_young other_person
-                       attempts_exhausted].freeze
-  FINAL_REASONS = %w[refused expired too_young other_person attempts_exhausted].freeze
+  BLOCKED_REASONS = %w[refused unreadable service_unavailable expired too_young other_person attempts_exhausted
+                       needs_review].freeze
+  FINAL_REASONS = %w[refused expired too_young other_person attempts_exhausted needs_review].freeze
   POLICY_REASONS = %w[expired too_young other_person].freeze
   SETTLED_STATES = %w[verified corrected staff_validated].freeze
 

@@ -79,6 +79,8 @@ jobs:
       - name: Run eslint
         run: |
           ./node_modules/eslint/bin/eslint.js "app/javascript/**/*.js"
+      - name: Run JS unit tests (CCN 005)
+        run: node --test spec/javascript/ccn_passport_mrz.test.mjs spec/javascript/ccn_passport_quality.test.mjs
 
   brakeman:
     name: Brakeman

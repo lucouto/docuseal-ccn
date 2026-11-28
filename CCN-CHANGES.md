@@ -73,7 +73,7 @@ git rebase --onto <new-tag> <old-tag> ccn        # resolve using the table below
 | `app/models/submitter.rb` | 004 — passport verification | one line: `include Ccn::PassportPin` (`has_one :ccn_passport_verification`, `dependent: :delete`, and a `before_save` restoring the pinned identity once verified — research V1) |
 | `app/models/template.rb` | 004 — passport verification | one line: `include Ccn::PassportTemplateGuard` — the passport field's rules are validated on every template save, so the web builder cannot switch off the completion gate by unticking "required" (review A) |
 | `db/schema.rb` | 004 — passport verification | the additive table `ccn_passport_verifications` (migration `20261128190000`, FK to `submitters` `ON DELETE CASCADE`); the stock image boots on it and ignores it |
-| `.github/workflows/ci.yml` | 004 — CI | the Brakeman job pinned to `ubuntu-24.04`: `ubuntu-latest` moved to 26.04 (Nov 2026), where `apt-get install liblept5` fails before Brakeman runs |
+| `.github/workflows/ci.yml` | 004/005 — CI | 005: the ESLint job also runs the Node unit tests of the passport MRZ/quality modules; 004: the Brakeman job pinned to `ubuntu-24.04`: `ubuntu-latest` moved to 26.04 (Nov 2026), where `apt-get install liblept5` fails before Brakeman runs |
 
 ## New files owned by the fork
 

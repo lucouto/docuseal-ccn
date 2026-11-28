@@ -332,3 +332,10 @@ Next: merge to `ccn` (needs Luciano's OK) → tag
 Production and templates 8–11 only on Luciano's explicit go. Notion schema change approved (Blocked, Passport
 validated by staff, Corrected, Blocked submitter, Replacement submission) — not applied yet (T048).
 Gotcha: `git push` from Claude Code was blocked by the auto-mode classifier until Luciano asked for it explicitly.
+
+2026-11-28 (later): merged to `ccn` (fast-forward), tag `3.2.4-ccn.10-rc.1`, image built, **staging on
+3.2.4-ccn.10-rc.1**, migration applied, `staging-s5-check.sh` **15/15** (test template 122 rebuilt from production
+template 10 — staging predates the WYD templates). Without the Azure key the reading settles as a non-counted service
+failure, as designed. Notion schema change applied. Still owed: `CCN_AZURE_DI_*` on staging (Luciano, Coolify env
+panel — the compose already references them), specimen passports + real-phone runs S1–S8, WF5 (being built
+unpublished), WF1/WF2/WF2b changes, Review C, then production test template.

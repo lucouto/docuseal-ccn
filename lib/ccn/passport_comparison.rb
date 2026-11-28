@@ -139,7 +139,10 @@ module Ccn
         return :too_young
       end
 
-      :other_person if rows.count { |row| IDENTITY_FIELDS.include?(row[:field]) && row[:status] == 'differs' } == 2
+      # A blank form value is something to fill in, not evidence of another person (staging phone test, 2026-11-28).
+      :other_person if rows.count do |row|
+        IDENTITY_FIELDS.include?(row[:field]) && row[:status] == 'differs' && row[:form_value].present?
+      end == 2
     end
 
     def reading(fields)

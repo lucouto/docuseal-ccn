@@ -52,6 +52,13 @@ describe Ccn::PassportComparison do
     expect(result.proposed).to eq('first_names' => 'Échantillon Louise Claire', 'passport_number' => 'ZZ0000002')
   end
 
+  it 'proposes every clearly read value for a blank form instead of treating it as another person' do
+    baseline.transform_values! { '' }
+
+    expect(result.verdict).to eq(:differs)
+    expect(result.proposed.keys).to contain_exactly('surname', 'first_names', 'birth_date', 'passport_number', 'expiry')
+  end
+
   it 'proposes the clearly read value when the form field is blank' do
     baseline[:passport_number] = ''
     baseline[:expiry] = ''

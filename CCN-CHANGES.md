@@ -71,6 +71,7 @@ git rebase --onto <new-tag> <old-tag> ccn        # resolve using the table below
 | `app/javascript/submission_form/form.vue` | 004 — passport verification | (1) renders `CcnPassportStep` instead of upstream's `VerificationStep` when the verification field has `preferences.ccn_method == 'passport'`, bound with `v-model` so the step counts as filled client-side once the server reports it verified (no form input — the field is read-only); (2) in `stepFields`, such a field is inserted before the first `signature`/`initials` field instead of being pushed last. Other verification fields unchanged |
 | `app/models/submitter.rb` | 004 — passport verification | one line: `include Ccn::PassportPin` (`has_one :ccn_passport_verification`, `dependent: :delete`, and a `before_save` restoring the pinned identity once verified — research V1) |
 | `db/schema.rb` | 004 — passport verification | the additive table `ccn_passport_verifications` (migration `20261128190000`, FK to `submitters` `ON DELETE CASCADE`); the stock image boots on it and ignores it |
+| `.github/workflows/ci.yml` | 004 — CI | the Brakeman job pinned to `ubuntu-24.04`: `ubuntu-latest` moved to 26.04 (Nov 2026), where `apt-get install liblept5` fails before Brakeman runs |
 
 ## New files owned by the fork
 

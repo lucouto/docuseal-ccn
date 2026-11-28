@@ -193,11 +193,12 @@ describe Ccn::PassportComparison do
   end
 
   %w[2000-06-15T00:00:00 2000-6-15 2000-02-30 5/06/2000 2000/06/15].each do |invalid_date|
-    it "rejects the invalid form date #{invalid_date}" do
+    it "treats the invalid form date #{invalid_date} as missing and proposes the clearly read date" do
       baseline[:birth_date] = invalid_date
 
-      expect(result.verdict).to eq(:unreadable)
-      expect(result.comparison).to include(a_hash_including(field: 'birth_date', form_value: nil, status: 'unreadable'))
+      expect(result.verdict).to eq(:differs)
+      expect(result.comparison).to include(a_hash_including(field: 'birth_date', form_value: nil, status: 'differs'))
+      expect(result.proposed).to eq('birth_date' => '2000-06-15')
     end
   end
 

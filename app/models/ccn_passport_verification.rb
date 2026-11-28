@@ -42,13 +42,15 @@ class CcnPassportVerification < ApplicationRecord
 
   belongs_to :submitter
 
+  # Defaults first, then encryption, then JSON (as EncryptedUserConfig): declaring `attribute` after `serialize`
+  # would replace the serialized type with a plain string.
+  attribute :data, :string, default: -> { {} }
+  attribute :outcomes, :string, default: -> { [] }
+
   encrypts :data, :outcomes
 
   serialize :data, coder: JSON
   serialize :outcomes, coder: JSON
-
-  attribute :data, :string, default: -> { {} }
-  attribute :outcomes, :string, default: -> { [] }
 
   validates :state, inclusion: { in: STATES }
   validates :blocked_reason, inclusion: { in: BLOCKED_REASONS }, allow_nil: true

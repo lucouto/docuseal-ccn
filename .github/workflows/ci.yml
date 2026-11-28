@@ -82,7 +82,7 @@ jobs:
 
   brakeman:
     name: Brakeman
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # CCN: ubuntu-latest became 26.04, which has no liblept5
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

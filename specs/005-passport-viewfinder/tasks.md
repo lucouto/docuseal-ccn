@@ -22,4 +22,4 @@ deploys to staging. Server untouched.
 - [ ] T007 Review (Claude), CI green, tag `3.2.4-ccn.10-rc.N`, staging deploy, real-device runs (iPhone, Android,
       desktop with webcam): SC-001, SC-002
       — iPhone Safari passed on rc.7 (2026-11-29): auto-capture after 4 reads, ~0.5 s per read. Android still owed;
-      desktop shows only "Choose a photo or PDF" + QR code since rc.8 (no webcam scan, Luciano 2026-11-29).
+      since rc.8: phone = scan + choose a file; desktop = choose a file + QR code (Luciano 2026-11-29).

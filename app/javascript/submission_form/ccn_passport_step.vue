@@ -100,14 +100,6 @@
         {{ field.description || tr('guidance') }}
       </p>
       <input
-        ref="cameraInput"
-        type="file"
-        class="hidden"
-        accept="image/*"
-        capture="environment"
-        @change="onFiles"
-      >
-      <input
         ref="fileInput"
         type="file"
         class="hidden"
@@ -137,17 +129,8 @@
           {{ tr(openingViewfinder ? 'scanner_starting' : 'scan_passport') }}
         </button>
         <button
-          v-if="isTouch"
           type="button"
           :class="canScan ? 'white-button w-full' : 'base-button w-full'"
-          :disabled="isSending"
-          @click="$refs.cameraInput.click()"
-        >
-          {{ tr('take_photo') }}
-        </button>
-        <button
-          type="button"
-          :class="isTouch || canScan ? 'white-button w-full' : 'base-button w-full'"
           :disabled="isSending"
           @click="$refs.fileInput.click()"
         >
@@ -211,8 +194,8 @@ export default {
     isTouch () {
       return window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window
     },
-    // On a computer: only "choose a file" and the QR code to continue on the phone — no webcam scan (Luciano,
-    // 2026-11-29).
+    // Two ways in (Luciano, 2026-11-29): on a phone, the live scan and "choose a photo or PDF" (whose picker also offers
+    // the camera); on a computer, "choose a photo or PDF" and the QR code to continue on the phone — no webcam scan.
     canScan () {
       return this.isTouch && typeof navigator.mediaDevices?.getUserMedia === 'function'
     },

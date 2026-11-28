@@ -35,8 +35,9 @@ pointed at another document (ID card, book), it never captures automatically.
 If the camera cannot open (permission refused, no camera, unsupported browser, desktop without camera) or the person
 prefers it, the 004 buttons remain: the phone's own camera app and "Choose a photo or PDF", and the QR code on desktop.
 
-On a computer the viewfinder is not offered (Luciano, 2026-11-29): only "Choose a photo or PDF" and the QR code to
-continue on the phone.
+Two ways in (Luciano, 2026-11-29): on a phone, "Scan my passport" and "Choose a photo or PDF" (the picker also offers
+the camera; the separate "Take a photo" button is removed); on a computer, "Choose a photo or PDF" and the QR code to
+continue on the phone — no webcam scan.
 
 **Acceptance**: camera refused → a clear message and the 004 buttons, no dead end; the viewfinder never blocks the step.
 

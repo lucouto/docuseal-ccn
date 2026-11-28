@@ -211,8 +211,10 @@ export default {
     isTouch () {
       return window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window
     },
+    // On a computer: only "choose a file" and the QR code to continue on the phone — no webcam scan (Luciano,
+    // 2026-11-29).
     canScan () {
-      return typeof navigator.mediaDevices?.getUserMedia === 'function'
+      return this.isTouch && typeof navigator.mediaDevices?.getUserMedia === 'function'
     },
     isSettled () {
       return SETTLED.includes(this.state)

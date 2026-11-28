@@ -42,6 +42,13 @@ describe 'CCN passport verification' do
     CcnPassportVerification.find_by!(submitter_id: submitter.id)
   end
 
+  # The signing page posts decisions as JSON (ApiPathConsiderJsonMiddleware reads every /api body as JSON).
+  def decide(decision, proposal_id: record.proposal_id, **extra)
+    post '/api/ccn/passport_verification/decision',
+         headers: { 'Content-Type' => 'application/json' },
+         params: { submitter_slug: submitter.slug, field_uuid:, proposal_id:, decision: }.merge(extra).to_json
+  end
+
   def comparison_result(verdict, proposed: {})
     rows = %w[surname first_names birth_date passport_number expiry].map do |key|
       { 'field' => key, 'form_value' => identity[key], 'passport_value' => reading[key],
@@ -148,13 +155,10 @@ describe 'CCN passport verification' do
       get '/api/ccn/passport_verification', params: { submitter_slug: submitter.slug, field_uuid: }
       expect(json['comparison'].pluck('status')).to include('differs')
 
-      post '/api/ccn/passport_verification/decision',
-           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: 'stale', decision: 'accept' }
+      decide('accept', proposal_id: 'stale')
       expect(json['code']).to eq('not_allowed')
 
-      post '/api/ccn/passport_verification/decision',
-           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: record.proposal_id, decision: 'accept',
-                     values: { passport_field_uuid(template, 'Passport number') => 'FORGED' } }
+      decide('accept', values: { passport_field_uuid(template, 'Passport number') => 'FORGED' })
 
       expect(response).to have_http_status(:ok)
       expect(record.state).to eq('corrected')
@@ -167,8 +171,7 @@ describe 'CCN passport verification' do
       read_with(:differs, proposed:)
       stale = Submitter.find(submitter.id)
 
-      post '/api/ccn/passport_verification/decision',
-           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: record.proposal_id, decision: 'accept' }
+      decide('accept')
 
       stale.values = stale.values.merge(passport_field_uuid(template, 'Passport number') => '12AB34567')
       stale.save!
@@ -179,8 +182,7 @@ describe 'CCN passport verification' do
     it 'blocks on refuse and records one blocked outcome' do
       read_with(:differs, proposed:)
 
-      post '/api/ccn/passport_verification/decision',
-           params: { submitter_slug: submitter.slug, field_uuid:, proposal_id: record.proposal_id, decision: 'refuse' }
+      decide('refuse')
 
       expect(record).to have_attributes(state: 'blocked', blocked_reason: 'refused')
       expect(record.outcomes.count { |o| o['blocked_reason'] == 'refused' }).to eq(1)
@@ -291,12 +293,13 @@ describe 'CCN passport verification' do
       job = CcnSendPassportWebhookJob.jobs.find { |j| j['args'].first['webhook_url_id'] == webhook.id }
       CcnSendPassportWebhookJob.new.perform(job['args'].first)
 
-      expect(stub.with do |req|
+      delivered = a_request(:post, 'https://n8n.example.com/passport').with do |req|
         body = JSON.parse(req.body)
         body['event_type'] == 'ccn.passport_verification' && body.dig('data', 'event_id') == entry['event_id'] &&
           body.dig('data', 'outcome') == 'verified' && body.dig('data', 'passport_files', 0, 'url').present? &&
           body['data']['submitter'].exclude?('slug')
-      end).to have_been_requested.once
+      end
+      expect(delivered).to have_been_requested.once
       expect(CcnSendPassportWebhookJob.jobs.count { |j| j['args'].first['webhook_url_id'] }).to eq(1)
       expect(record.reload.outcomes.last['deliveries'][webhook.id.to_s]).to be_present
     end

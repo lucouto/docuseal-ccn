@@ -368,3 +368,6 @@ Commit 3623f46f's message wrongly claims a 45→44 pattern fix (the 45 was my ow
   carries `ccn_scan=1` and the phone opens straight into the live scan (confirmed on iPhone 2026-11-29). Physical
   passport: captured after 14 reads, all check digits valid. A passport image shown on a screen does not auto-capture
   (moiré garbles the expiry) — accepted: such a person uses "From this computer"; manual capture remains.
+- rc.10: automatic capture sent at once (no Send button; manual capture and debug keep the preview). Luciano
+  2026-11-29: QR → phone scan → auto-send → Mac follows, and upload from the Mac, all working. Staging = rc.10.
+  Owed: Android; then the 004/005 production path on his go.

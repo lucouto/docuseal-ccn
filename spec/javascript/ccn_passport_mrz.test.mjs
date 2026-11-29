@@ -62,7 +62,7 @@ test('recognizes a likely passport with any one corrupted check digit', () => {
 test('recognizes a likely passport despite a noisy name line and unreadable composite digit', () => {
   const corrupted = second.slice(0, -1) + '?'
 
-  assert.equal(likelyPassportMrz(`PKUTOERIKSS?N\n${corrupted}`), true)
+  assert.equal(likelyPassportMrz(`PKUTOERIKSS?N<<ANNA\n${corrupted}`), true)
   assert.equal(likelyPassportMrz(`P«UTOERIKSS?N\n${corrupted}`), true)
 })
 
@@ -106,4 +106,9 @@ test('recognizes a likely passport when OCR misreads the sex or nationality', ()
     assert.equal(evidence.likely, true)
     assert.equal(evidence.key, '740812120415')
   }
+})
+
+test('does not take prose starting with P for the passport name line', () => {
+  assert.equal(likelyPassportMrz(`PAGE 12\n${second}`), false)
+  assert.equal(likelyPassportMrz(`PRICE LIST FOR 2027\n${second}`), false)
 })

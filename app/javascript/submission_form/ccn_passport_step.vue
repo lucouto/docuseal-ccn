@@ -327,9 +327,10 @@ export default {
       this.state = data.state
       this.notice = this.noticeFor(data)
 
-      if (this.autoScan && data.state === 'pending') {
+      // Only the first answer decides: the camera must not open later, unasked, when the state comes back to pending.
+      if (this.autoScan) {
         this.autoScan = false
-        this.openViewfinder()
+        if (data.state === 'pending') this.openViewfinder()
       }
 
       if (data.state === 'reading') {

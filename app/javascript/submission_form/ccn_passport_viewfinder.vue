@@ -208,6 +208,7 @@ const OCR_INTERVAL = 500
 const OCR_MIN_WIDTH = 1400
 const MRZ_CONFIRMATION_WINDOW = 4000
 const MRZ_HINT_DELAY = 6000
+const OCR_TIMEOUT = 15000
 
 export default {
   name: 'CcnPassportViewfinder',
@@ -468,12 +469,13 @@ export default {
           this.debug.blur = `${blur.toFixed(1)} (min ${BLUR_MIN})`
         }
 
-        if (lastMrzSearch !== null && time - lastMrzSearch >= MRZ_HINT_DELAY) {
-          this.hint = 'scanner_show_mrz'
-        } else if (glare > GLARE_MAX) {
+        // Glare and blur are named first: they are the cause when the lines cannot be read (review, 2026-11-29).
+        if (glare > GLARE_MAX) {
           this.hint = 'scanner_glare'
         } else if (blur < BLUR_MIN) {
           this.hint = 'scanner_hold_steady'
+        } else if (lastMrzSearch !== null && time - lastMrzSearch >= MRZ_HINT_DELAY) {
+          this.hint = 'scanner_show_mrz'
         } else {
           this.hint = this.runtime.workerFailed ? 'scanner_move_closer' : 'scanner_looking'
         }
@@ -536,11 +538,26 @@ export default {
         this.debug.runs = session.runs
       }
 
-      try {
-        const photo = this.captureFrame(region)
-        const input = this.ocrInput(photo, region)
-        const { data } = await this.runtime.worker.recognize(input)
+      let photo
+      let data
 
+      try {
+        photo = this.captureFrame(region)
+
+        const input = this.ocrInput(photo, region)
+
+        data = await this.readWithTimeout(input)
+      } catch (error) {
+        this.runtime.ocrPending = false
+        if (this.debug && this.runtime.workerReady) this.debug.state = 'ready'
+
+        // Only the engine's own failure (or a hung read) disables the scanner; a bad frame is skipped (review).
+        if (error?.engine) this.onWorkerError(error.cause || error)
+
+        return
+      }
+
+      try {
         if (this.runtime.session !== session || this.runtime.workerFailed) return
 
         const time = performance.now()
@@ -574,14 +591,29 @@ export default {
 
         this.mrzVerified = true
         await this.capture(preferred, { send: true })
-      } catch (error) {
+      } catch {
         if (this.debug && this.runtime.session === session) {
           this.debug.duration = `${Math.round(performance.now() - started)} ms`
         }
-        this.onWorkerError(error)
       } finally {
         this.runtime.ocrPending = false
         if (this.debug && this.runtime.workerReady) this.debug.state = 'ready'
+      }
+    },
+    async readWithTimeout (input) {
+      let timer
+
+      try {
+        const result = await Promise.race([
+          this.runtime.worker.recognize(input).catch((cause) => { throw Object.assign(new Error('OCR failed'), { engine: true, cause }) }),
+          new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(Object.assign(new Error('OCR timed out'), { engine: true })), OCR_TIMEOUT)
+          })
+        ])
+
+        return result.data
+      } finally {
+        clearTimeout(timer)
       }
     },
     captureFrame ({ x, y, width, height }) {

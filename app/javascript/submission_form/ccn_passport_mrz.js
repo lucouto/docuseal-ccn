@@ -151,7 +151,8 @@ export function readLikelyPassportMrz (lines) {
       }
     }
 
-    if (/^P[A-Z<]/.test(line)) sawPassportLine = true
+    // A TD3 name line: starts with P and carries "<" fillers (review: prose such as "PAGE" or "PRICE" must not count).
+    if (/^P[A-Z0-9<]/.test(line) && line.length >= 10 && line.includes('<')) sawPassportLine = true
   }
 
   return best && { ...best, likely: best.fieldCount >= 2 }

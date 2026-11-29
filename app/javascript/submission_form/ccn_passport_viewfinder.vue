@@ -184,9 +184,9 @@
 </template>
 
 <script>
-/* global __PASSPORT_OCR_PATH__ */
 import { markRaw } from 'vue'
 import passportText from './ccn_passport_i18n'
+import { loadOcrWorker, onOcrError, releaseOcrWorker } from './ccn_passport_ocr'
 import { readLikelyPassportMrz, validTd3 } from './ccn_passport_mrz'
 import { BLUR_MIN, GLARE_MAX, glareRatio, laplacianVariance } from './ccn_passport_quality'
 
@@ -247,7 +247,8 @@ export default {
     document.removeEventListener('visibilitychange', this.onVisibility)
     this.stopCamera()
     this.clearPreview()
-    this.runtime.worker?.terminate()
+    // The shared engine stays loaded for a retake; the passport step releases it once it is no longer needed.
+    this.runtime.offOcrError?.()
   },
   methods: {
     tr (key) {
@@ -330,42 +331,17 @@ export default {
       if (runtime.worker || runtime.workerStarting || runtime.workerFailed) return
 
       runtime.workerStarting = true
+      runtime.offOcrError ??= onOcrError((error) => this.onWorkerError(error))
 
       try {
-        const { createWorker, OEM, PSM } = await import(/* webpackChunkName: "passport-ocr" */ 'tesseract.js')
+        // Usually already loading or ready: the passport step starts the shared engine when it is shown.
+        const worker = await loadOcrWorker()
 
-        if (runtime.disposed) return
-
-        // The legacy engine reads repeated MRZ fillers more reliably with the bundled English model.
-        const worker = await createWorker('eng', OEM.TESSERACT_ONLY, {
-          workerPath: `${__PASSPORT_OCR_PATH__}worker.min.js`,
-          corePath: __PASSPORT_OCR_PATH__,
-          langPath: __PASSPORT_OCR_PATH__,
-          workerBlobURL: false,
-          errorHandler: (error) => this.onWorkerError(error)
-        })
-
-        if (runtime.disposed || runtime.workerFailed) {
-          await worker.terminate()
-
-          return
-        }
+        if (runtime.disposed || runtime.workerFailed) return
 
         runtime.worker = worker
-        worker.worker.onerror = (error) => this.onWorkerError(error)
-        await worker.setParameters({
-          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
-          tessedit_pageseg_mode: PSM.SINGLE_BLOCK
-        })
-        // The engine's first recognition is slow (15 s on an iPhone, staging test rc.5): pay it on a blank image
-        // while the person is still placing the passport.
-        const blank = document.createElement('canvas')
-
-        blank.width = 64
-        blank.height = 16
-        await worker.recognize(blank)
-        runtime.workerReady = !runtime.workerFailed
-        if (runtime.workerReady && this.debug) this.debug.state = 'ready'
+        runtime.workerReady = true
+        if (this.debug) this.debug.state = 'ready'
       } catch (error) {
         this.onWorkerError(error)
       } finally {
@@ -379,8 +355,8 @@ export default {
 
       runtime.workerFailed = true
       runtime.workerReady = false
-      runtime.worker?.terminate()
       runtime.worker = null
+      releaseOcrWorker()
 
       if (this.debug) {
         runtime.workerError = String(error?.message || error || 'OCR worker failed').slice(0, 160)

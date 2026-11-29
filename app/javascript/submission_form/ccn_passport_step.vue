@@ -47,10 +47,10 @@
               {{ row.label || row.field }}
             </td>
             <td class="line-through opacity-70">
-              {{ row.form_value || '—' }}
+              {{ formatValue(row.form_value) || '—' }}
             </td>
             <td class="font-semibold">
-              {{ row.passport_value }}
+              {{ formatValue(row.passport_value) }}
             </td>
           </tr>
         </tbody>
@@ -229,7 +229,8 @@ export default {
       viewfinder: null,
       openingViewfinder: false,
       scannerNotice: '',
-      autoScan: false
+      autoScan: false,
+      ocrModule: null
     }
   },
   computed: {
@@ -274,6 +275,7 @@ export default {
   },
   beforeUnmount () {
     clearTimeout(this.pollTimer)
+    this.releaseOcr()
   },
   methods: {
     tr (key, params) {
@@ -327,6 +329,14 @@ export default {
       this.state = data.state
       this.notice = this.noticeFor(data)
 
+      // On a phone, load the passport reader while the person reads the step (production test, 2026-11-29); free it
+      // once the step no longer needs a scan.
+      if (this.canScan && data.state === 'pending') {
+        this.preloadOcr()
+      } else if (SETTLED.includes(data.state) || this.isFinalBlock) {
+        this.releaseOcr()
+      }
+
       // Only the first answer decides: the camera must not open later, unasked, when the state comes back to pending.
       if (this.autoScan) {
         this.autoScan = false
@@ -356,6 +366,25 @@ export default {
       }
 
       return ''
+    },
+    preloadOcr () {
+      if (this.ocrModule) return
+
+      this.ocrModule = import(/* webpackChunkName: "passport-ocr-loader" */ './ccn_passport_ocr').then((module) => {
+        module.loadOcrWorker().catch(() => {})
+
+        return module
+      }).catch(() => null)
+    },
+    releaseOcr () {
+      this.ocrModule?.then((module) => module?.releaseOcrWorker())
+      this.ocrModule = null
+    },
+    // Dates read as 2035-03-30 are shown as 30/03/2035.
+    formatValue (value) {
+      const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+
+      return match ? `${match[3]}/${match[2]}/${match[1]}` : value
     },
     renderQr () {
       import('qr-creator').then(({ default: Qr }) => {

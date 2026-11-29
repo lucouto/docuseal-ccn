@@ -205,9 +205,9 @@ import passportText from './ccn_passport_i18n'
 const SETTLED = ['verified', 'corrected', 'staff_validated']
 const SCAN_PARAM = 'ccn_scan'
 
-// On a computer, after the passport is settled the form moves on to the signature and this step unmounts. The person
-// may sign on the phone they scanned the QR code with; this page must then follow, or a signature drawn here fails
-// with upstream's misleading "too small or simple" alert (staging test, 2026-11-29). One watcher per page, outliving
+// After the passport is settled the form moves on to the signature and this step unmounts. The person may sign on the
+// other device (phone via the QR code, or back on the computer); this page must then follow, or a signature drawn here
+// fails with upstream's misleading "too small or simple" alert (staging and production tests, 2026-11-29). One watcher per page, outliving
 // the step: it reloads on form_completed, and stops once this page completes the form itself.
 let completionWatch = null
 
@@ -392,7 +392,7 @@ export default {
       if (data.state === 'reading') {
         this.pollTimer = setTimeout(this.refresh, 2000)
       } else if (SETTLED.includes(data.state)) {
-        if (!this.isTouch) watchCompletion(`${this.url()}?${this.query()}`, this.fetchOptions, this.$el.getRootNode())
+        watchCompletion(`${this.url()}?${this.query()}`, this.fetchOptions, this.$el.getRootNode())
         this.$emit('update:model-value', data.state)
         this.$emit('submit')
       } else if (!this.isTouch && !this.isFinalBlock) {

@@ -372,3 +372,13 @@ Commit 3623f46f's message wrongly claims a 45→44 pattern fix (the 45 was my ow
   2026-11-29: QR → phone scan → auto-send → Mac follows, and upload from the Mac, all working. Staging = rc.10.
   Owed: Android; then the 004/005 production path on his go.
 - Android (Chrome) on rc.10, 2026-11-29: live scan and file upload working (Luciano). 005 device runs complete.
+
+2026-11-29 — production: `3.2.4-ccn.10` then `3.2.4-ccn.11` live (gates all pass). Production test template 14
+(folder "WYD 2027 — TEST", `test:true`). WF5 (n8n m1sqFgH3AOsAMd2e) **published**; production DocuSeal webhook id 2 →
+WF5 for `ccn.passport_verification` only (secret header X-WYD-Passport-Secret; probe without it → 401). Notion test record
+"TEST — Passeport, ne pas traiter" (Billetweb ID TEST-PASSPORT-2, WhatsApp opt-out) — delete after the n8n tests.
+T050 runs on template 14 (Luciano's iPhone): A blocked other_person → Drive folder + photo, Notion Stage Blocked +
+Blocked submitter 96 + Passport fix, Brevo e-mail to contact@ delivered (message id), Slack line in #registrations;
+B corrected → Notion Corrected + Name from the passport + "DRY RUN Billetweb" JSON in Notes, form signed, WF2 ignored it
+(template not 8–11). Note: the test Order ID "TEST" is not numeric, so the dry-run JSON shows `"id": null` (real Order
+IDs are numbers). Next: WF2b/WF1/WF2 drafts (T052–T054), unpublished until Luciano's go.

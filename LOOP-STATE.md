@@ -390,3 +390,9 @@ IDs are numbers). Next: WF2b/WF1/WF2 drafts (T052–T054), unpublished until Luc
   with "DRY RUN" accreditation request in Notes. Also passed: corrected+signed → WF2 Filed/Corrected; Needs review on
   Filed with nothing to fix → To check. Cosmetic left: WF2 says "⚠️ no passport photo" on a staff-validated form.
   Pending: `3.2.4-ccn.12` (phone follows a computer signature), test record clean-up, templates 8–11 (T057+).
+- Test clean-up 2026-11-29 (Luciano's request): production test submissions 92, 94, 95, 96, 98 archived (97 already
+  archived by WF1); 64 staging submissions on test template 122 archived; Notion test record "TEST — Passeport, ne pas
+  traiter" moved to Trash; local worktrees wt-005/wt-006 removed. Kept: production test template 14 and staging test
+  template 122 (S5 gate). Not done by Claude: the Drive test folder (now "COUTO_FERREIRA_LEITE_Luciano", id
+  1xicdfesK-_Asi7c2R9VWeYhrGs0nL0BC) — the Drive connector may not trash it; Luciano deletes it by hand. Slack test lines
+  left in #registrations.

@@ -382,3 +382,11 @@ Blocked submitter 96 + Passport fix, Brevo e-mail to contact@ delivered (message
 B corrected → Notion Corrected + Name from the passport + "DRY RUN Billetweb" JSON in Notes, form signed, WF2 ignored it
 (template not 8–11). Note: the test Order ID "TEST" is not numeric, so the dry-run JSON shows `"id": null` (real Order
 IDs are numbers). Next: WF2b/WF1/WF2 drafts (T052–T054), unpublished until Luciano's go.
+- WF2b/WF1/WF2 drafts (T052–T054, built by a subagent, histories checked) **published 2026-11-29** on Luciano's go.
+  Production test on the Notion test record + template 14, all passed: (1) refuse corrections → WF5 Blocked + e-mail at
+  contact@ (received) + Slack; (2) Needs review → WF2b staff path → Resend + validated (Billetweb dry run); (3) WF1 sent
+  the corrected form (submission 98) with the passport step already validated, invitation received; (4) signed → WF2
+  via the DocuSeal staff GET (no Azure) → Filed / Match "validated by staff", PDF in Drive; (5) Approve → Accredited
+  with "DRY RUN" accreditation request in Notes. Also passed: corrected+signed → WF2 Filed/Corrected; Needs review on
+  Filed with nothing to fix → To check. Cosmetic left: WF2 says "⚠️ no passport photo" on a staff-validated form.
+  Pending: `3.2.4-ccn.12` (phone follows a computer signature), test record clean-up, templates 8–11 (T057+).

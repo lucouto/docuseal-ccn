@@ -371,3 +371,4 @@ Commit 3623f46f's message wrongly claims a 45→44 pattern fix (the 45 was my ow
 - rc.10: automatic capture sent at once (no Send button; manual capture and debug keep the preview). Luciano
   2026-11-29: QR → phone scan → auto-send → Mac follows, and upload from the Mac, all working. Staging = rc.10.
   Owed: Android; then the 004/005 production path on his go.
+- Android (Chrome) on rc.10, 2026-11-29: live scan and file upload working (Luciano). 005 device runs complete.

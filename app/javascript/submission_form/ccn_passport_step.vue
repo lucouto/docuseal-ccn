@@ -204,6 +204,35 @@ import passportText from './ccn_passport_i18n'
 // server's complete_verification event satisfies upstream's completion gate (research V6, W5).
 const SETTLED = ['verified', 'corrected', 'staff_validated']
 const SCAN_PARAM = 'ccn_scan'
+
+// On a computer, after the passport is settled the form moves on to the signature and this step unmounts. The person
+// may sign on the phone they scanned the QR code with; this page must then follow, or a signature drawn here fails
+// with upstream's misleading "too small or simple" alert (staging test, 2026-11-29). One watcher per page, outliving
+// the step: it reloads on form_completed, and stops once this page completes the form itself.
+let completionWatch = null
+
+function watchCompletion (url, fetchOptions, root) {
+  if (completionWatch) return
+
+  completionWatch = setInterval(async () => {
+    if (root.getElementById?.('form_completed')) return clearInterval(completionWatch)
+
+    try {
+      const resp = await fetch(url, { ...fetchOptions })
+
+      if (resp.ok) return
+
+      const data = await resp.json().catch(() => ({}))
+
+      if (data.code === 'form_completed' && !root.getElementById?.('form_completed')) {
+        clearInterval(completionWatch)
+        window.location.reload()
+      }
+    } catch {
+      // A network error: try again at the next tick.
+    }
+  }, 5000)
+}
 const FINAL_REASONS = ['refused', 'expired', 'too_young', 'other_person', 'attempts_exhausted', 'needs_review']
 
 export default {
@@ -346,6 +375,7 @@ export default {
       if (data.state === 'reading') {
         this.pollTimer = setTimeout(this.refresh, 2000)
       } else if (SETTLED.includes(data.state)) {
+        if (!this.isTouch) watchCompletion(`${this.url()}?${this.query()}`, this.fetchOptions, this.$el.getRootNode())
         this.$emit('update:model-value', data.state)
         this.$emit('submit')
       } else if (!this.isTouch && !this.isFinalBlock) {

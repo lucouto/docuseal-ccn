@@ -116,6 +116,7 @@
         @cancel="viewfinder = null"
       />
       <div
+        v-if="isTouch"
         v-show="!viewfinder"
         class="flex flex-col gap-2"
       >
@@ -138,24 +139,63 @@
         </button>
         <span class="text-sm opacity-70 px-1">{{ tr('max_size') }}</span>
       </div>
+      <!-- Computer: two side-by-side choices, phone or file (mock-up A, Luciano 2026-11-29). -->
       <div
-        v-if="!isTouch"
-        v-show="!viewfinder"
-        class="mt-4 flex items-center gap-4"
+        v-else
+        class="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr]"
       >
-        <canvas
-          ref="qrCanvas"
-          width="132"
-          height="132"
-        />
-        <span class="text-sm">{{ tr('use_phone') }}</span>
+        <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-base-300 bg-base-200 p-4">
+          <div class="flex items-center gap-2 font-semibold">
+            <IconDeviceMobile
+              class="h-6 w-6 flex-none"
+              aria-hidden="true"
+            />
+            <span>{{ tr('with_phone') }}</span>
+            <span class="ml-auto rounded-full bg-base-content px-2 py-0.5 text-xs font-bold uppercase text-base-100">
+              {{ tr('recommended') }}
+            </span>
+          </div>
+          <div class="flex items-center gap-3">
+            <canvas
+              ref="qrCanvas"
+              class="flex-none"
+              width="132"
+              height="132"
+            />
+            <span class="text-sm">{{ tr('with_phone_hint') }}</span>
+          </div>
+        </div>
+        <span class="self-center justify-self-center text-xs font-bold uppercase opacity-60">{{ tr('or') }}</span>
+        <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-base-300 p-4">
+          <div class="flex items-center gap-2 font-semibold">
+            <IconDeviceLaptop
+              class="h-6 w-6 flex-none"
+              aria-hidden="true"
+            />
+            <span>{{ tr('from_computer') }}</span>
+          </div>
+          <span class="text-sm">{{ tr('from_computer_hint') }}</span>
+          <button
+            type="button"
+            class="white-button w-full"
+            :disabled="isSending"
+            @click="$refs.fileInput.click()"
+          >
+            <IconUpload
+              class="h-5 w-5"
+              aria-hidden="true"
+            />
+            {{ tr('choose_file_short') }}
+          </button>
+          <span class="text-sm opacity-70">{{ tr('max_size') }}</span>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script>
-import { IconInnerShadowTop, IconCircleCheck } from '@tabler/icons-vue'
+import { IconInnerShadowTop, IconCircleCheck, IconDeviceMobile, IconDeviceLaptop, IconUpload } from '@tabler/icons-vue'
 import { markRaw } from 'vue'
 import passportText from './ccn_passport_i18n'
 
@@ -168,7 +208,7 @@ const FINAL_REASONS = ['refused', 'expired', 'too_young', 'other_person', 'attem
 
 export default {
   name: 'CcnPassportStep',
-  components: { IconInnerShadowTop, IconCircleCheck },
+  components: { IconInnerShadowTop, IconCircleCheck, IconDeviceMobile, IconDeviceLaptop, IconUpload },
   inject: ['baseUrl'],
   props: {
     field: { type: Object, required: true },

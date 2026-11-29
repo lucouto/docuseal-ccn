@@ -39,6 +39,8 @@ Two ways in (Luciano, 2026-11-29): on a phone, "Scan my passport" and "Choose a 
 the camera; the separate "Take a photo" button is removed); on a computer, "Choose a photo or PDF" and the QR code to
 continue on the phone — no webcam scan. The QR code carries `ccn_scan=1`: the phone opens straight into the live scan,
 and the computer's page follows the outcome (it polls every 5 s).
+On a computer the two ways are laid out as two side-by-side cards with "or" between them (mock-up A, Luciano
+2026-11-29): "With my phone" (recommended, QR code) and "From this computer" (choose a file).
 
 **Acceptance**: camera refused → a clear message and the 004 buttons, no dead end; the viewfinder never blocks the step.
 

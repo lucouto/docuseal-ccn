@@ -41,6 +41,8 @@ continue on the phone — no webcam scan. The QR code carries `ccn_scan=1`: the 
 and the computer's page follows the outcome (it polls every 5 s).
 On a computer the two ways are laid out as two side-by-side cards with "or" between them (mock-up A, Luciano
 2026-11-29): "With my phone" (recommended, QR code) and "From this computer" (choose a file).
+An automatic capture (passport lines read) is sent at once, without the preview; a manual capture ("Take the photo
+now") keeps the preview with Send / Retake (Luciano, 2026-11-29).
 
 **Acceptance**: camera refused → a clear message and the 004 buttons, no dead end; the viewfinder never blocks the step.
 

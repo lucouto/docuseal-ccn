@@ -573,7 +573,7 @@ export default {
         const preferred = !strict.valid && !goodQuality && previous?.goodQuality ? previous.photo : photo.canvas
 
         this.mrzVerified = true
-        await this.capture(preferred)
+        await this.capture(preferred, { send: true })
       } catch (error) {
         if (this.debug && this.runtime.session === session) {
           this.debug.duration = `${Math.round(performance.now() - started)} ms`
@@ -599,7 +599,7 @@ export default {
 
       return { canvas, left, top }
     },
-    async capture (photo) {
+    async capture (photo, { send = false } = {}) {
       const session = this.runtime.session
 
       if (!session || this.isCapturing || !this.videoReady) return
@@ -613,9 +613,15 @@ export default {
         if (this.runtime.session !== session) return
         if (!blob || blob.type !== 'image/jpeg') throw new Error('JPEG capture failed')
 
+        this.stopCamera()
+
+        // An automatic capture has already read the passport lines: send it at once, no preview (Luciano,
+        // 2026-11-29). A manual capture keeps the preview so the person can check it before sending; so does the
+        // debug mode, whose readout would otherwise vanish with the viewfinder.
+        if (send && !this.debugEnabled) return this.$emit('captured', blob)
+
         this.previewUrl = URL.createObjectURL(blob)
         this.previewBlob = blob
-        this.stopCamera()
       } catch {
         if (this.runtime.session === session) this.fallback()
       } finally {

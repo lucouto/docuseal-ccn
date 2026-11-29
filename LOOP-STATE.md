@@ -363,3 +363,8 @@ Android not tested yet.
   **Result: captured after 4 reads, ~0.5 s per read, strict TD3 valid.** Staging S5 gate 15/15 on every rc.
 Still owed for 005: run without the debug overlay, Android, desktop webcam; then the 004 production path (Luciano's go).
 Commit 3623f46f's message wrongly claims a 45→44 pattern fix (the 45 was my own intermediate error, never pushed).
+- rc.8: phone = scan + choose a file (separate "Take a photo" removed); computer = choose a file + QR, no webcam scan.
+- rc.9: computer layout = two cards (mock-up A: "With my phone" recommended + QR, "From this computer" + file); the QR
+  carries `ccn_scan=1` and the phone opens straight into the live scan (confirmed on iPhone 2026-11-29). Physical
+  passport: captured after 14 reads, all check digits valid. A passport image shown on a screen does not auto-capture
+  (moiré garbles the expiry) — accepted: such a person uses "From this computer"; manual capture remains.

@@ -211,11 +211,22 @@ const SCAN_PARAM = 'ccn_scan'
 // the step: it reloads on form_completed, and stops once this page completes the form itself.
 let completionWatch = null
 
+const WATCH_INTERVAL = 5000
+const WATCH_LIMIT = 2 * 60 * 60 * 1000 / WATCH_INTERVAL // two hours of visible ticks, then stop (review)
+const RELOAD_CONFIRM_DELAY = 4000
+
 function watchCompletion (url, fetchOptions, root) {
   if (completionWatch) return
 
+  const completedHere = () => !!root.getElementById?.('form_completed')
+  let ticks = 0
+  let reloading = false
+
   completionWatch = setInterval(async () => {
-    if (root.getElementById?.('form_completed')) return clearInterval(completionWatch)
+    if (completedHere() || ticks >= WATCH_LIMIT) return clearInterval(completionWatch)
+    if (document.hidden || reloading) return
+
+    ticks++
 
     try {
       const resp = await fetch(url, { ...fetchOptions })
@@ -224,15 +235,21 @@ function watchCompletion (url, fetchOptions, root) {
 
       const data = await resp.json().catch(() => ({}))
 
-      if (data.code === 'form_completed' && !root.getElementById?.('form_completed')) {
+      if (data.code !== 'form_completed' || completedHere()) return
+
+      // This page may be completing the form itself, its answer not yet shown: wait, then reload only if this page
+      // still shows the signature step (review).
+      reloading = true
+      setTimeout(() => {
         clearInterval(completionWatch)
-        window.location.reload()
-      }
+        if (!completedHere()) window.location.reload()
+      }, RELOAD_CONFIRM_DELAY)
     } catch {
       // A network error: try again at the next tick.
     }
-  }, 5000)
+  }, WATCH_INTERVAL)
 }
+
 const FINAL_REASONS = ['refused', 'expired', 'too_young', 'other_person', 'attempts_exhausted', 'needs_review']
 
 export default {

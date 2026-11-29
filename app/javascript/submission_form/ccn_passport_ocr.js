@@ -5,7 +5,9 @@
 let pending = null
 const listeners = new Set()
 
+// A worker that dies is dropped from the cache even when no viewfinder is listening (review, 2026-11-29).
 function notify (error) {
+  releaseOcrWorker()
   listeners.forEach((listener) => listener(error))
 }
 
@@ -23,28 +25,40 @@ async function create () {
 
   worker.worker.onerror = notify
 
-  await worker.setParameters({
-    tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
-    tessedit_pageseg_mode: PSM.SINGLE_BLOCK
-  })
+  try {
+    await worker.setParameters({
+      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
+      tessedit_pageseg_mode: PSM.SINGLE_BLOCK
+    })
 
-  // The engine's first recognition is slow (15 s on an iPhone, staging test rc.5): pay it on a blank image.
-  const blank = document.createElement('canvas')
+    // The engine's first recognition is slow (15 s on an iPhone, staging test rc.5): pay it on a blank image.
+    const blank = document.createElement('canvas')
 
-  blank.width = 64
-  blank.height = 16
-  await worker.recognize(blank)
+    blank.width = 64
+    blank.height = 16
+    await worker.recognize(blank)
+  } catch (error) {
+    // Never leave a half-started worker behind (review).
+    await worker.terminate().catch(() => {})
+
+    throw error
+  }
 
   return worker
 }
 
 // Resolves with the ready engine; a failed load is forgotten so the next call tries again.
 export function loadOcrWorker () {
-  pending ??= create().catch((error) => {
-    pending = null
+  if (!pending) {
+    const attempt = create().catch((error) => {
+      // Only forget this attempt, never a newer one started after a release (review).
+      if (pending === attempt) pending = null
 
-    throw error
-  })
+      throw error
+    })
+
+    pending = attempt
+  }
 
   return pending
 }

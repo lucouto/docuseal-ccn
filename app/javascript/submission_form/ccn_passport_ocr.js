@@ -2,6 +2,12 @@
 // CCN fork — 005 passport viewfinder: one OCR engine per page, shared by the passport step and the viewfinder.
 // The step starts loading it as soon as it is shown on a phone, so the download (a few MB) and the slow first
 // recognition are paid before the camera opens (production test, 2026-11-29: ~40 s from opening to capture).
+const params = new URLSearchParams(window.location.search)
+const requestedModel = params.get('ccn_ocr')
+
+export const passportOcrModel = requestedModel === 'mrz' || requestedModel === 'ocrb' ? requestedModel : 'eng'
+export const passportOcrDebug = params.get('ccn_debug') === '1'
+
 let pending = null
 const listeners = new Set()
 
@@ -12,10 +18,12 @@ function notify (error) {
 }
 
 async function create () {
+  const started = passportOcrDebug ? performance.now() : null
   const { createWorker, OEM, PSM } = await import(/* webpackChunkName: "passport-ocr" */ 'tesseract.js')
 
   // The legacy engine reads repeated MRZ fillers more reliably with the bundled English model.
-  const worker = await createWorker('eng', OEM.TESSERACT_ONLY, {
+  const engine = passportOcrModel === 'eng' ? OEM.TESSERACT_ONLY : OEM.LSTM_ONLY
+  const worker = await createWorker(passportOcrModel, engine, {
     workerPath: `${__PASSPORT_OCR_PATH__}worker.min.js`,
     corePath: __PASSPORT_OCR_PATH__,
     langPath: __PASSPORT_OCR_PATH__,
@@ -26,6 +34,7 @@ async function create () {
   worker.worker.onerror = notify
 
   try {
+    // Read both MRZ lines in one pass over the existing crop, without guessing where to split the band.
     await worker.setParameters({
       tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
       tessedit_pageseg_mode: PSM.SINGLE_BLOCK
@@ -44,7 +53,7 @@ async function create () {
     throw error
   }
 
-  return worker
+  return { worker, readyMs: started === null ? null : Math.round(performance.now() - started) }
 }
 
 // Resolves with the ready engine; a failed load is forgotten so the next call tries again.
@@ -74,5 +83,5 @@ export function releaseOcrWorker () {
   const current = pending
 
   pending = null
-  current?.then((worker) => worker.terminate(), () => {})
+  current?.then(({ worker }) => worker.terminate(), () => {})
 }

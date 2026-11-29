@@ -41,6 +41,7 @@ COPY ./tailwind.dynamic.config.js ./tailwind.dynamic.config.js
 COPY ./tailwind.application.config.js ./tailwind.application.config.js
 COPY ./app/javascript ./app/javascript
 COPY ./app/views ./app/views
+COPY ./vendor/passport-ocr-models ./vendor/passport-ocr-models
 
 RUN echo "gem 'shakapacker'" > Gemfile && ./bin/shakapacker
 

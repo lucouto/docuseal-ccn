@@ -164,7 +164,8 @@
     >
       <div>Video {{ debug.videoSize }} · Guide {{ debug.guideSize }}</div>
       <div>Glare {{ debug.glare }} · Laplacian {{ debug.blur }}</div>
-      <div>OCR {{ debug.state }} · Runs {{ debug.runs }} · Last {{ debug.duration }}</div>
+      <div>OCR {{ debug.model }} · {{ debug.state }} · Ready {{ debug.readyTime }}</div>
+      <div>Runs {{ debug.runs }} · Last {{ debug.duration }} · Capture {{ debug.captureTime }}</div>
       <div
         v-if="debug.error"
         class="break-all"
@@ -186,7 +187,7 @@
 <script>
 import { markRaw } from 'vue'
 import passportText from './ccn_passport_i18n'
-import { loadOcrWorker, onOcrError, releaseOcrWorker } from './ccn_passport_ocr'
+import { loadOcrWorker, onOcrError, passportOcrDebug, passportOcrModel, releaseOcrWorker } from './ccn_passport_ocr'
 import { readLikelyPassportMrz, validTd3 } from './ccn_passport_mrz'
 import { BLUR_MIN, GLARE_MAX, glareRatio, laplacianVariance } from './ccn_passport_quality'
 
@@ -224,7 +225,6 @@ export default {
       hint: 'scanner_starting',
       previewUrl: '',
       previewBlob: null,
-      debugEnabled: false,
       debug: null,
       runtime: markRaw({ session: null, worker: null, workerStarting: false, ocrPending: false, disposed: false })
     }
@@ -238,7 +238,6 @@ export default {
     }
   },
   mounted () {
-    this.debugEnabled = new URLSearchParams(window.location.search).get('ccn_debug') === '1'
     document.addEventListener('visibilitychange', this.onVisibility)
     this.startCamera()
   },
@@ -265,10 +264,12 @@ export default {
       if (document.hidden) return this.fallback('scanner_interrupted')
       if (!navigator.mediaDevices?.getUserMedia) return this.fallback('scanner_no_camera')
 
+      const openedAt = passportOcrDebug ? performance.now() : null
       const canvas = document.createElement('canvas')
       const session = {
         canvas,
         context: canvas.getContext('2d', { willReadFrequently: true }),
+        openedAt,
         lastAnalysis: -Infinity,
         lastOcr: -Infinity,
         firstOcr: null,
@@ -279,16 +280,19 @@ export default {
       this.runtime.session = session
       this.hint = 'scanner_starting'
 
-      if (this.debugEnabled) {
-        const { workerReady, workerFailed } = this.runtime
+      if (passportOcrDebug) {
+        const { workerReady, workerFailed, workerReadyTime } = this.runtime
 
         this.debug = {
+          model: passportOcrModel,
           state: workerFailed ? 'failed' : workerReady ? 'ready' : 'loading',
           error: this.runtime.workerError,
           videoSize: '—',
           guideSize: '—',
           glare: '—',
           blur: '—',
+          readyTime: workerReadyTime ?? '—',
+          captureTime: '—',
           runs: 0,
           duration: '—',
           result: '',
@@ -335,13 +339,17 @@ export default {
 
       try {
         // Usually already loading or ready: the passport step starts the shared engine when it is shown.
-        const worker = await loadOcrWorker()
+        const { worker, readyMs } = await loadOcrWorker()
 
         if (runtime.disposed || runtime.workerFailed) return
 
         runtime.worker = worker
         runtime.workerReady = true
-        if (this.debug) this.debug.state = 'ready'
+        if (this.debug) {
+          runtime.workerReadyTime = `${readyMs} ms`
+          this.debug.readyTime = runtime.workerReadyTime
+          this.debug.state = 'ready'
+        }
       } catch (error) {
         this.onWorkerError(error)
       } finally {
@@ -615,18 +623,20 @@ export default {
       this.isCapturing = true
 
       try {
+        const captureMs = this.debug ? Math.round(performance.now() - session.openedAt) : null
         const canvas = photo || this.captureFrame(this.guideRegion()).canvas
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))
 
         if (this.runtime.session !== session) return
         if (!blob || blob.type !== 'image/jpeg') throw new Error('JPEG capture failed')
 
+        if (this.debug) this.debug.captureTime = `${captureMs} ms`
         this.stopCamera()
 
         // An automatic capture has already read the passport lines: send it at once, no preview (Luciano,
         // 2026-11-29). A manual capture keeps the preview so the person can check it before sending; so does the
         // debug mode, whose readout would otherwise vanish with the viewfinder.
-        if (send && !this.debugEnabled) return this.$emit('captured', blob)
+        if (send && !passportOcrDebug) return this.$emit('captured', blob)
 
         this.previewUrl = URL.createObjectURL(blob)
         this.previewBlob = blob
@@ -645,7 +655,7 @@ export default {
       this.clearPreview()
       this.mrzVerified = false
 
-      if (this.runtime.workerFailed && !this.debugEnabled) return this.fallback()
+      if (this.runtime.workerFailed && !passportOcrDebug) return this.fallback()
 
       this.$nextTick(this.startCamera)
     },

@@ -163,6 +163,7 @@ import passportText from './ccn_passport_i18n'
 // the state; this component only shows it. It posts no form value: the verification field is read-only and only the
 // server's complete_verification event satisfies upstream's completion gate (research V6, W5).
 const SETTLED = ['verified', 'corrected', 'staff_validated']
+const SCAN_PARAM = 'ccn_scan'
 const FINAL_REASONS = ['refused', 'expired', 'too_young', 'other_person', 'attempts_exhausted', 'needs_review']
 
 export default {
@@ -187,7 +188,8 @@ export default {
       errorDelay: 0,
       viewfinder: null,
       openingViewfinder: false,
-      scannerNotice: ''
+      scannerNotice: '',
+      autoScan: false
     }
   },
   computed: {
@@ -216,6 +218,18 @@ export default {
     }
   },
   mounted () {
+    // Opened from the computer's QR code: go straight to the live scan (Luciano, 2026-11-29). The parameter is dropped
+    // so that a reload of this page shows the step's buttons instead of reopening the camera.
+    const params = new URLSearchParams(window.location.search)
+
+    if (params.get(SCAN_PARAM) === '1') {
+      this.autoScan = this.canScan
+      params.delete(SCAN_PARAM)
+      const query = params.toString()
+
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+    }
+
     this.refresh()
   },
   beforeUnmount () {
@@ -273,6 +287,11 @@ export default {
       this.state = data.state
       this.notice = this.noticeFor(data)
 
+      if (this.autoScan && data.state === 'pending') {
+        this.autoScan = false
+        this.openViewfinder()
+      }
+
       if (data.state === 'reading') {
         this.pollTimer = setTimeout(this.refresh, 2000)
       } else if (SETTLED.includes(data.state)) {
@@ -300,7 +319,10 @@ export default {
     renderQr () {
       import('qr-creator').then(({ default: Qr }) => {
         if (this.$refs.qrCanvas) {
-          Qr.render({ text: document.location.href, radius: 0.0, ecLevel: 'M', background: null, size: 132 },
+          const url = new URL(document.location.href)
+
+          url.searchParams.set(SCAN_PARAM, '1')
+          Qr.render({ text: url.toString(), radius: 0.0, ecLevel: 'M', background: null, size: 132 },
             this.$refs.qrCanvas)
         }
       })

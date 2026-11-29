@@ -396,3 +396,10 @@ IDs are numbers). Next: WF2b/WF1/WF2 drafts (T052–T054), unpublished until Luc
   template 122 (S5 gate). Not done by Claude: the Drive test folder (now "COUTO_FERREIRA_LEITE_Luciano", id
   1xicdfesK-_Asi7c2R9VWeYhrGs0nL0BC) — the Drive connector may not trash it; Luciano deletes it by hand. Slack test lines
   left in #registrations.
+- **2026-11-29 — templates 8–11 switched on** (Luciano's go): PUT of the full field list adds the passport verification
+  field (8/10 min_expiry 2028-02-10, 9/11 2028-02-08, test:false, max birth 2008-12-31, fail 3, attempts 10; FR mapping
+  on 8–9, EN on 10–11) and makes the passport photo read-only. Verified diff per template: +1 field, passport photo
+  changed, nothing else (documents differ only by signed URLs). Before/after/payloads in the ops repo
+  (templates-before-004/, templates-planned-004/, templates-after-004/). The 4 pending forms (3 on 8, 1 on 11) keep the
+  old flow (snapshots; staff GET on one → 422 invalid_field). Next: watch the first real signatures (Notion, Drive,
+  Billetweb); after a week, check every completed 8–11 submission created after the switch has complete_verification.

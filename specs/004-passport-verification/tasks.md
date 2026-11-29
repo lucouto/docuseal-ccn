@@ -134,9 +134,9 @@ production (T049, T052–T055), templates 8–11 (T057).
 ## Phase 9b: production forms
 
 - [ ] T056 [US5] Final production check: one complete real-phone run on the test template with WF1/WF2/WF2b changes live (dry run still on)
-- [ ] T057 [US5] **Luciano's explicit go** for templates 8–11
-- [ ] T058 [US5] `GET` templates 8–11 → save before-state in the ops repo
-- [ ] T059 [US5] Apply T040's changes to 8–11 (`test: false`; Pack 1 templates 8, 10 `min_expiry 2028-02-10`; Pack 2 templates 9, 11 `2028-02-08`) ; FR mapping for templates 8–9: `NOM`, `Prénoms`, `Date de naissance`, `Numéro de passeport`, `Passeport valable jusqu au`, `Nationalité`, `Photo du passeport`; EN for 10–11 (W12)
+- [x] T057 [US5] **Luciano's explicit go** for templates 8–11
+- [x] T058 [US5] `GET` templates 8–11 → save before-state in the ops repo
+- [x] T059 [US5] Apply T040's changes to 8–11 (`test: false`; Pack 1 templates 8, 10 `min_expiry 2028-02-10`; Pack 2 templates 9, 11 `2028-02-08`) ; FR mapping for templates 8–9: `NOM`, `Prénoms`, `Date de naissance`, `Numéro de passeport`, `Passeport valable jusqu au`, `Nationalité`, `Photo du passeport`; EN for 10–11 (W12)
 - [ ] T060 [US5] `GET` diff before/after = the added field, read-only `Passport photo`, the preference — nothing else; watch the first real signatures (Notion, Drive, Billetweb) and record them in `LOOP-STATE.md`; after the first week, query every completed submission on 8–11 created after the change and confirm each has a `complete_verification` event (SC-003, expected 0 exceptions)
 
 ## Phase 10: Polish

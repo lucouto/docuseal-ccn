@@ -5,7 +5,10 @@
 const params = new URLSearchParams(window.location.search)
 const requestedModel = params.get('ccn_ocr')
 
-export const passportOcrModel = requestedModel === 'mrz' || requestedModel === 'ocrb' ? requestedModel : 'eng'
+// Default: the OCR-B model (Shreeshrii/tessdata_ocrb, Apache-2.0), chosen after staging runs on 2026-11-29: iPhone ready
+// <1 s and capture in 2–6 reads, old Android (moto e7 plus) 1–2 s and 2–6 reads, every read a valid TD3; the English
+// model took 10–15 s to start and 4–33 reads. ?ccn_ocr=eng (legacy engine) and ?ccn_ocr=mrz stay for diagnosis.
+export const passportOcrModel = requestedModel === 'eng' || requestedModel === 'mrz' ? requestedModel : 'ocrb'
 export const passportOcrDebug = params.get('ccn_debug') === '1'
 
 let pending = null

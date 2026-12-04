@@ -132,19 +132,51 @@
               >000000000&lt;0XXX0000000&lt;0000000&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;00</text>
             </g>
           </svg>
+          <!-- Scan line sweeping the frame while the passport lines are being read: shows the person the scanner is
+               working (idea from a bank's identity check, Luciano, 2026-12-04). Started and stopped by syncSweep. -->
+          <div
+            ref="sweep"
+            class="absolute inset-y-0 left-0 w-full opacity-0"
+          >
+            <div class="absolute inset-y-1 -left-px w-0.5 rounded-full bg-sky-400 shadow-[0_0_8px_2px_rgba(56,189,248,0.7)]" />
+          </div>
+          <Transition
+            enter-active-class="transition duration-200 ease-out motion-reduce:transition-none"
+            enter-from-class="scale-50 opacity-0"
+          >
+            <div
+              v-if="mrzVerified"
+              class="absolute inset-0 flex items-center justify-center"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-16 w-16 rounded-full bg-green-500 p-3 text-white shadow-lg"
+              >
+                <path
+                  d="M5 12.5l4.5 4.5L19 7.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </div>
+          </Transition>
         </div>
+        <p
+          class="absolute inset-x-3 top-3 mx-auto w-fit max-w-full rounded-md px-3 py-1.5 text-center text-sm font-semibold text-white shadow transition-colors duration-200"
+          :class="bannerColor"
+          role="status"
+        >
+          {{ tr(hint) }}
+        </p>
       </div>
-      <p
-        class="min-h-6 text-sm"
-        role="status"
-      >
-        {{ tr(hint) }}
-      </p>
       <div class="flex flex-col gap-2 sm:flex-row">
         <button
           type="button"
           class="base-button flex-1"
-          :disabled="!videoReady || isCapturing"
+          :disabled="!videoReady || isCapturing || mrzVerified"
           @click="capture()"
         >
           {{ tr('scanner_capture') }}
@@ -210,6 +242,10 @@ const OCR_MIN_WIDTH = 1400
 const MRZ_CONFIRMATION_WINDOW = 4000
 const MRZ_HINT_DELAY = 6000
 const OCR_TIMEOUT = 15000
+// The tick and "Passport read!" stay on screen this long before the photo is sent, so the person sees the scan
+// succeed instead of the viewfinder vanishing at once (Luciano, 2026-12-04).
+const SUCCESS_PAUSE = 900
+const SWEEP_MS = 1400
 
 export default {
   name: 'CcnPassportViewfinder',
@@ -230,11 +266,17 @@ export default {
     }
   },
   computed: {
-    guideColor () {
-      if (this.mrzVerified) return 'border-green-500'
-      if (['scanner_move_closer', 'scanner_glare', 'scanner_hold_steady'].includes(this.hint)) return 'border-amber-400'
+    hintTone () {
+      if (this.mrzVerified || this.hint === 'scanner_detected') return 'good'
+      if (['scanner_move_closer', 'scanner_glare', 'scanner_hold_steady'].includes(this.hint)) return 'warn'
 
-      return 'border-gray-400'
+      return 'neutral'
+    },
+    guideColor () {
+      return { good: 'border-green-500', warn: 'border-amber-400', neutral: 'border-gray-400' }[this.hintTone]
+    },
+    bannerColor () {
+      return { good: 'bg-green-600/90', warn: 'bg-amber-600/90', neutral: 'bg-blue-900/85' }[this.hintTone]
     }
   },
   mounted () {
@@ -375,11 +417,28 @@ export default {
         this.fallback()
       }
     },
+    syncSweep () {
+      const runtime = this.runtime
+      const element = this.$refs.sweep
+      const active = Boolean(runtime.session) && runtime.workerReady && !runtime.workerFailed && !this.mrzVerified &&
+        !this.isCapturing && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+      if (active && !runtime.sweep && element?.animate) {
+        runtime.sweep = element.animate([
+          { transform: 'translateX(0)', opacity: 1 },
+          { transform: 'translateX(100%)', opacity: 1 }
+        ], { duration: SWEEP_MS, easing: 'ease-in-out', direction: 'alternate', iterations: Infinity })
+      } else if (!active && runtime.sweep) {
+        runtime.sweep.cancel()
+        runtime.sweep = null
+      }
+    },
     stopCamera () {
       const session = this.runtime.session
 
       this.runtime.session = null
       this.videoReady = false
+      this.syncSweep()
 
       if (!session) return
 
@@ -412,7 +471,7 @@ export default {
       }
     },
     analyze (session, time) {
-      if (this.runtime.session !== session || this.isCapturing) return
+      if (this.runtime.session !== session || this.isCapturing || this.mrzVerified) return
 
       session.frame = requestAnimationFrame((nextTime) => this.analyze(session, nextTime))
 
@@ -428,6 +487,7 @@ export default {
 
         this.videoReady = true
         session.lastAnalysis = time
+        this.syncSweep()
 
         const { x, y, width, height } = region
         const { canvas, context } = session
@@ -458,6 +518,9 @@ export default {
           this.hint = 'scanner_glare'
         } else if (blur < BLUR_MIN) {
           this.hint = 'scanner_hold_steady'
+        } else if (session.lastLikely && time - session.lastLikely.time <= MRZ_CONFIRMATION_WINDOW) {
+          // A first read looked like a passport; a second, matching read is awaited before sending.
+          this.hint = 'scanner_detected'
         } else if (lastMrzSearch !== null && time - lastMrzSearch >= MRZ_HINT_DELAY) {
           this.hint = 'scanner_show_mrz'
         } else {
@@ -574,6 +637,17 @@ export default {
         const preferred = !strict.valid && !goodQuality && previous?.goodQuality ? previous.photo : photo.canvas
 
         this.mrzVerified = true
+        this.hint = 'scanner_read'
+        this.syncSweep()
+        // Freeze the last frame under the tick while it shows; the camera is stopped by capture().
+        this.$refs.video?.pause()
+
+        if (!passportOcrDebug) {
+          await new Promise((resolve) => setTimeout(resolve, SUCCESS_PAUSE))
+
+          if (this.runtime.session !== session) return
+        }
+
         await this.capture(preferred, { send: true })
       } catch {
         if (this.debug && this.runtime.session === session) {

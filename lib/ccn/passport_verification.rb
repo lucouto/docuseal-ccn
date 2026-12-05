@@ -143,7 +143,8 @@ module Ccn
 
       record.failed_readings += 1
       record.data = record.data.merge(reading, 'best_unreadable' => best)
-      outcome = retry_or_pass!(record, submitter, config, attempt_id, failures: record.failed_readings, best:)
+      outcome = retry_or_pass!(record, submitter, config, attempt_id, failures: record.failed_readings, best:,
+                                                                      reason: 'unreadable')
 
       settle_files!(record, submitter, config, outcome ? attempt_id : best.fetch('attempt_id')) unless record.settled?
 
@@ -161,11 +162,15 @@ module Ccn
       record.data.slice('reading', 'comparison').merge('attempt_id' => attempt['id']) if attempt
     end
 
+    def passport_recognised?(reading)
+      Array.wrap(reading&.dig('comparison')).any?
+    end
+
     def matched_fields(reading)
       Array.wrap(reading&.dig('comparison')).select { |row| row['status'] == 'match' }.pluck('field')
     end
 
-    def retry_or_pass!(record, submitter, config, attempt_id, failures:, best:)
+    def retry_or_pass!(record, submitter, config, attempt_id, failures:, best:, reason:)
       record.state = 'pending'
       capped = cap!(record, config)
       if capped
@@ -173,6 +178,13 @@ module Ccn
         return capped
       end
       return if failures < config.fail_threshold
+
+      # Only a document recognised as a passport may pass leniently (Luciano, 2026-12-05: « bloquer tout ce qui n'est
+      # pas un passeport »). No passport ever recognised (other document, nothing read, service down) => block.
+      unless passport_recognised?(best)
+        record.data = record.data.except('best_unreadable')
+        return block!(record, reason)
+      end
 
       record.state = 'verified'
       reading = { 'reading' => best&.dig('reading'), 'comparison' => Array.wrap(best&.dig('comparison')) }
@@ -291,7 +303,8 @@ module Ccn
 
         best = best_unreadable(r)
         best = nil if best&.dig('comparison').blank?
-        outcome = retry_or_pass!(r, submitter, config, attempt_id, failures: r.service_failures, best:)
+        outcome = retry_or_pass!(r, submitter, config, attempt_id, failures: r.service_failures, best:,
+                                                                   reason: 'service_unavailable')
         record_outcome!(r, submitter, *outcome) if outcome
       end
     rescue Stale

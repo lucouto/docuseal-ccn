@@ -237,11 +237,11 @@ describe 'CCN passport verification' do
   end
 
   describe 'retry and blocking paths' do
-    it 'lets the signer complete after two unreadable readings and keeps the attached passport files' do
-      read_with(:unreadable)
+    it 'lets the signer complete after two unreadable passport readings and keeps the attached passport files' do
+      read_with(:unreadable, unreadable: %w[surname first_names])
       expect(record).to have_attributes(state: 'pending', failed_readings: 1)
 
-      read_with(:unreadable, files: [photo, photo])
+      read_with(:unreadable, unreadable: %w[surname first_names], files: [photo, photo])
       expect(record).to have_attributes(state: 'verified', blocked_reason: nil, failed_readings: 2,
                                         current_attempt_id: nil, revision: 4)
       expect(record.outcomes.pluck('outcome')).to eq(['unverified_pass'])
@@ -252,10 +252,20 @@ describe 'CCN passport verification' do
       expect(submitter.reload.values[file_uuid]).to eq(files)
       expect(record.data['pinned']).to eq(file_uuid => files)
       expect(complete_verification).to include('method' => 'lenient', 'outcome' => 'unverified_pass',
-                                               'doubtful_fields' => Ccn::PassportConfig::COMPARED_KEYS)
+                                               'doubtful_fields' => %w[surname first_names])
 
       complete!
       expect(response).to have_http_status(:ok)
+    end
+
+    it 'blocks when no passport is ever recognised (another document, or nothing read)' do
+      read_with(:not_passport)
+      expect(record).to have_attributes(state: 'pending', failed_readings: 1)
+
+      read_with(:unreadable)
+
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'unreadable', failed_readings: 2)
+      expect(submitter.submission_events.where(event_type: 'complete_verification')).to be_empty
     end
 
     it 'keeps the best unreadable reading and its files when a later retry is worse' do
@@ -281,21 +291,25 @@ describe 'CCN passport verification' do
       expect(json['comparison'].select { |row| row['status'] == 'unreadable' }.pluck('field')).to eq(%w[surname expiry])
     end
 
-    it 'passes after two service failures without counting them as reading attempts' do
+    it 'blocks after two service failures when no passport was ever recognised' do
       fail_service
       expect(record).to have_attributes(state: 'pending', attempts: 0, service_failures: 1)
 
       fail_service
 
-      expect(record).to have_attributes(state: 'verified', blocked_reason: nil, attempts: 0, failed_readings: 0,
-                                        service_failures: 2, outcome: 'unverified_pass')
-      expect(record.data['settled_attachment_uuids']).to eq(record.data['attempts_log'].last.fetch('attachment_uuids'))
-      expect(complete_verification).to include('method' => 'lenient', 'outcome' => 'unverified_pass',
-                                               'doubtful_fields' => Ccn::PassportConfig::COMPARED_KEYS)
+      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'service_unavailable', attempts: 0,
+                                        service_failures: 2)
+      expect(submitter.submission_events.where(event_type: 'complete_verification')).to be_empty
+    end
 
-      get '/api/ccn/passport_verification', params: { submitter_slug: submitter.slug, field_uuid:, locale: 'fr' }
-      expect(json).to include('outcome' => 'unverified_pass',
-                              'message' => 'Passeport reçu. Vous pouvez maintenant signer.')
+    it 'passes after two service failures when an earlier reading recognised the passport' do
+      read_with(:unreadable, unreadable: %w[first_names surname])
+      fail_service
+      fail_service
+
+      expect(record).to have_attributes(state: 'verified', blocked_reason: nil, outcome: 'unverified_pass')
+      expect(complete_verification).to include('method' => 'lenient', 'outcome' => 'unverified_pass',
+                                               'doubtful_fields' => %w[surname first_names])
     end
 
     it 'blocks for good on an expired passport' do
@@ -352,7 +366,7 @@ describe 'CCN passport verification' do
     end
 
     it 'reports unverified pass with every unreadable field on staff GET' do
-      2.times { read_with(:unreadable) }
+      2.times { read_with(:unreadable, unreadable: Ccn::PassportConfig::COMPARED_KEYS) }
 
       get "/api/ccn/submitters/#{submitter.id}/passport_verification", headers: headers
 

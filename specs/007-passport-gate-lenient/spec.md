@@ -40,6 +40,13 @@ R5 — **Reporting.** Webhook payload (`ccn.passport_verification`), staff GET (
 and the `complete_verification` audit event expose `outcome` (`verified` | `match_with_doubts` | `unverified_pass` |
 existing values) and `doubtful_fields`. Never include raw passport values beyond what is exposed today.
 
+R6 — **Only a passport passes** (Luciano, 2026-12-05: « il faut bloquer tout ce qui n'est pas un passeport »). The
+lenient pass of R3 requires that at least one reading recognised a passport (non-empty comparison). If no passport was
+ever recognised — another document such as an ID card, nothing read at all, or the reading service down from the
+start — the threshold blocks as before 007 (`unreadable` or `service_unavailable`, support informed, staff path
+unchanged). The signer sees « Ce document n'est pas reconnu comme un passeport. Seul le passeport est accepté (pas la
+carte d'identité) » / EN equivalent.
+
 ## Out of scope
 
 Field locking, the viewfinder UX, corrections flow for `differs`, staff validation API (004 US7), n8n workflows

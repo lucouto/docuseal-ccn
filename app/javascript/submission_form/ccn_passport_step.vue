@@ -402,12 +402,16 @@ export default {
       }
     },
     noticeFor (data) {
-      if (data.state === 'blocked' && data.blocked_reason === 'unreadable') {
+      if (data.state === 'blocked' && data.blocked_reason === 'unreadable' && data.last_outcome === 'not_passport') {
+        return `${this.tr('not_passport')} ${this.tr('team_informed')}`
+      } else if (data.state === 'blocked' && data.blocked_reason === 'unreadable') {
         return `${this.retakeNotice(data.comparison)} ${this.tr('try_later')} ${this.tr('team_informed')}`
       } else if (data.state === 'blocked' && data.blocked_reason === 'service_unavailable') {
         return `${this.tr('unavailable')} ${this.tr('team_informed')}`
       } else if (data.state === 'pending' && data.last_outcome === 'service_unavailable') {
         return this.tr('unavailable')
+      } else if (data.state === 'pending' && data.last_outcome === 'not_passport') {
+        return this.tr('not_passport')
       } else if (data.state === 'pending' && data.attempts > 0) {
         return this.retakeNotice(data.comparison)
       }

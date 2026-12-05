@@ -250,7 +250,11 @@ describe 'CCN passport verification' do
       expect(files).to match_array(record.data['attempts_log'].last.fetch('attachment_uuids'))
       expect(files.size).to eq(2)
       expect(submitter.reload.values[file_uuid]).to eq(files)
-      expect(record.data['pinned']).to eq(file_uuid => files)
+      # R4: the matching fields and the passport files are pinned; the doubtful ones are not.
+      expect(record.data['pinned']).to include(file_uuid => files)
+      expect(record.data['pinned'].keys)
+        .not_to include(passport_field_uuid(template, 'SURNAME'), passport_field_uuid(template, 'First names'))
+      expect(record.data['pinned'].keys).to include(passport_field_uuid(template, 'Passport number'))
       expect(complete_verification).to include('method' => 'lenient', 'outcome' => 'unverified_pass',
                                                'doubtful_fields' => %w[surname first_names])
 

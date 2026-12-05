@@ -4295,7 +4295,21 @@
                   "properties": {
                     "outcome": {
                       "type": "string",
-                      "description": "`verified`, `corrected` or `staff_validated` once the passport step is satisfied; `none` otherwise (no passport step, or not verified yet)."
+                      "description": "`verified`, `match_with_doubts`, `unverified_pass`, `corrected` or `staff_validated` once the passport step is satisfied; `none` otherwise."
+                    },
+                    "doubtful_fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "surname",
+                          "first_names",
+                          "birth_date",
+                          "passport_number",
+                          "expiry"
+                        ]
+                      },
+                      "description": "Unconfirmed field names reported for a lenient pass. Empty for other outcomes."
                     },
                     "state": {
                       "type": "string",

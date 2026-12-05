@@ -7,8 +7,8 @@ Sent by `Ccn::SendPassportWebhookJob` through upstream `SendWebhookRequest.call`
 events. The payload is built and stored when the outcome happens; the job sends that stored payload, so a later
 attempt never changes what an earlier event says (research V16).
 
-One event per outcome: `verified`, `corrected`, `blocked` (once per `blocked_reason` per signer). Not sent for
-`staff_validated` (n8n initiated it) nor for retake-advice readings.
+One event per outcome: `verified`, `match_with_doubts`, `unverified_pass`, `corrected`, `blocked` (once per
+`blocked_reason` per signer). Staff validation and retake advice do not emit a webhook.
 
 ```json
 {
@@ -18,6 +18,7 @@ One event per outcome: `verified`, `corrected`, `blocked` (once per `blocked_rea
     "event_id": "6f1c…",
     "revision": 7,
     "outcome": "blocked",
+    "doubtful_fields": [],
     "blocked_reason": "refused",
     "submitter": { "id": 412, "external_id": "34567891", "email": "…", "name": "DUPONT Marie" },
     "submission_id": 160,
@@ -37,7 +38,8 @@ One event per outcome: `verified`, `corrected`, `blocked` (once per `blocked_rea
   (11 sends without 2xx) — all final for the file purge.
 - `corrected` present only for `outcome: corrected` (the values written to the form = the values n8n writes to
   Billetweb).
-- `reading` absent when nothing could be read (`unreadable`, `service_unavailable`).
+- `doubtful_fields` lists the unconfirmed comparison field names on a `match_with_doubts` or `unverified_pass` outcome. Other outcomes carry an empty list.
+- `reading` is absent when nothing could be read.
 - `submitter.external_id` = Billetweb attendee id set by WF1 (lookup key of the Notion record). No signing slug.
 - `event_id` is the idempotency key: WF5 ignores an `event_id` it has already processed; a `revision` lower than the
   last one processed for that submitter is ignored for Notion/Billetweb writes.

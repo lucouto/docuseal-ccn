@@ -114,11 +114,13 @@ module Ccn
     end
 
     def comparison_verdict(rows, unreadable, differences)
-      # Staff review keeps a clear discrepancy from being bypassed by a lenient pass or an incomplete correction.
+      # An unanchored discrepancy (surname and birth date both unconfirmed) goes to staff review. An anchored one with an
+      # unreadable field asks for a retry rather than blocking (007, 2026-12-05: never trap a real person); after the
+      # retry threshold the lenient pass reports the differing field as doubtful, so staff still check it.
       if differences.any?
-        return :differs if unreadable.empty? && anchored?(rows)
+        return :needs_review unless anchored?(rows)
 
-        return :needs_review
+        return unreadable.empty? ? :differs : :unreadable
       end
       return :match if unreadable.empty?
 

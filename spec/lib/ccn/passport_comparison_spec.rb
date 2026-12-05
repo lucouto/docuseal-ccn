@@ -129,12 +129,12 @@ describe Ccn::PassportComparison do
     expect(result.comparison).to include(a_hash_including(field: 'surname', status: 'unreadable'))
   end
 
-  it 'sends a clear difference with an unreadable field to staff review without proposing changes' do
+  it 'asks for a retry, without proposing changes, when an anchored difference comes with an unreadable field' do
     bodies.replace([fixture(:differs_number_given_names)])
     fields(bodies.first).delete('MachineReadableZone')
     fields(bodies.first)['MiddleName']['confidence'] = 0.8499
 
-    expect(result.verdict).to eq(:needs_review)
+    expect(result.verdict).to eq(:unreadable)
     expect(result.reading[:confidence][:first_names]).to eq(0.85)
     expect(result.reading[:clear][:first_names]).to be(false)
     expect(result.comparison).to include(a_hash_including(field: 'first_names', status: 'unreadable'))

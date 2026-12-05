@@ -15,11 +15,11 @@ module Api
     def show
       record, config = Ccn::PassportVerification.load(@submitter, create: false) || [nil, nil]
 
-      return render json: { outcome: 'none' } unless record
+      return render json: { outcome: 'none', doubtful_fields: [] } unless record
 
       render json: serialize(record, config)
     rescue Ccn::PassportConfig::Invalid
-      render json: { outcome: 'none' }
+      render json: { outcome: 'none', doubtful_fields: [] }
     end
 
     def create
@@ -109,7 +109,8 @@ module Api
       data = record.data
 
       {
-        outcome: record.settled? ? record.state : 'none',
+        outcome: record.outcome,
+        doubtful_fields: record.doubtful_fields,
         state: record.state,
         revision: record.revision,
         blocked_reason: record.blocked_reason,

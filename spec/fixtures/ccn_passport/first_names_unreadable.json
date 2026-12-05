@@ -1,0 +1,28 @@
+{
+  "status": "succeeded",
+  "analyzeResult": {
+    "documents": [
+      {
+        "docType": "idDocument.passport",
+        "confidence": 0.97,
+        "fields": {
+          "FirstName": {"type": "string", "valueString": "ÉCHANTILLON, MARIE", "confidence": 0.426},
+          "LastName": {"type": "string", "valueString": "SPÉCIMEN TEST", "confidence": 0.96},
+          "DocumentNumber": {"type": "string", "valueString": "ZZ0000001", "confidence": 0.96},
+          "DateOfBirth": {"type": "date", "valueDate": "2000-06-15", "confidence": 0.96},
+          "DateOfExpiration": {"type": "date", "valueDate": "2030-02-08", "confidence": 0.96},
+          "MachineReadableZone": {
+            "type": "object",
+            "confidence": 0.97,
+            "valueObject": {
+              "LastName": {"type": "string", "valueString": "SPECIMEN TEST"},
+              "DocumentNumber": {"type": "string", "valueString": "ZZ0000001"},
+              "DateOfBirth": {"type": "date", "valueDate": "2000-06-15"},
+              "DateOfExpiration": {"type": "date", "valueDate": "2030-02-08"}
+            }
+          }
+        }
+      }
+    ]
+  }
+}

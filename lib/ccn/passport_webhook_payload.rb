@@ -14,9 +14,11 @@ module Ccn
       template = submission.template
       config = Ccn::PassportVerification.load(submitter, create: false)&.last
       reading = record.data['reading']
+      message_state = outcome == 'unverified_pass' ? outcome : record.state
 
       {
         'outcome' => outcome,
+        'doubtful_fields' => record.doubtful_fields,
         'blocked_reason' => blocked_reason,
         'submitter' => submitter.as_json(only: %i[id external_id email name]),
         'submission_id' => submission.id,
@@ -25,7 +27,7 @@ module Ccn
         'comparison' => record.data['comparison'],
         'corrected' => outcome == 'corrected' ? record.data['proposed'] : nil,
         'reading' => reading.presence && reading.except('confidence', 'clear'),
-        'signer_message' => signer_message(record.state, blocked_reason, config&.min_expiry),
+        'signer_message' => signer_message(message_state, blocked_reason, config&.min_expiry),
         'attachment_uuids' => Array.wrap(record.data['settled_attachment_uuids'])
       }.compact
     end

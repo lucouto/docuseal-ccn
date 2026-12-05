@@ -11,7 +11,7 @@ module CcnPassportHelpers
 
   def ccn_passport_options(overrides = {})
     { 'fields' => PASSPORT_FIELD_NAMES, 'min_expiry' => '2028-02-10', 'max_birth_date' => '2008-12-31',
-      'fail_threshold' => 3, 'max_attempts' => 10, 'test' => true }.merge(overrides)
+      'max_attempts' => 10, 'test' => true }.merge(overrides)
   end
 
   def ccn_passport_fields(submitter_uuid, attachment_uuid, options: ccn_passport_options)

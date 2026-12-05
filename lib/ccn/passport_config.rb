@@ -12,7 +12,7 @@ module Ccn
     COMPARED_KEYS = %w[surname first_names birth_date passport_number expiry].freeze
     DATE_KEYS = %w[birth_date expiry].freeze
     FILE_KEY = 'passport_file'
-    DEFAULTS = { 'fail_threshold' => 3, 'max_attempts' => 10 }.freeze
+    DEFAULTS = { 'fail_threshold' => 2, 'max_attempts' => 10 }.freeze
 
     Config = Struct.new(:field_uuid, :submitter_uuid, :field_uuids, :file_field_uuid, :min_expiry, :max_birth_date,
                         :fail_threshold, :max_attempts, :test) do

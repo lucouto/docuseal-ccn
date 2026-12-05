@@ -111,24 +111,43 @@ describe Ccn::PassportComparison do
     expect(result.reading[:clear][:passport_number]).to be(false)
   end
 
-  it 'does not propose any changes when one readable value differs unclearly' do
+  it 'passes with doubts when only the given names are unreadable' do
+    bodies.replace([fixture(:first_names_unreadable)])
+
+    expect(result.verdict).to eq(:match_with_doubts)
+    expect(result.doubtful_fields).to eq(['first_names'])
+    expect(result.reading[:confidence][:first_names]).to eq(0.426)
+    expect(result.comparison.pluck(:status)).to contain_exactly('match', 'match', 'match', 'match', 'unreadable')
+    expect(result.proposed).to be_empty
+  end
+
+  it 'keeps the reading unreadable when the surname is unreadable' do
+    fields(bodies.first)['LastName']['confidence'] = 0.426
+    fields(bodies.first).dig('MachineReadableZone', 'valueObject').delete('LastName')
+
+    expect(result.verdict).to eq(:unreadable)
+    expect(result.comparison).to include(a_hash_including(field: 'surname', status: 'unreadable'))
+  end
+
+  it 'sends a clear difference with an unreadable field to staff review without proposing changes' do
     bodies.replace([fixture(:differs_number_given_names)])
     fields(bodies.first).delete('MachineReadableZone')
     fields(bodies.first)['MiddleName']['confidence'] = 0.8499
 
-    expect(result.verdict).to eq(:unreadable)
+    expect(result.verdict).to eq(:needs_review)
     expect(result.reading[:confidence][:first_names]).to eq(0.85)
     expect(result.reading[:clear][:first_names]).to be(false)
     expect(result.comparison).to include(a_hash_including(field: 'first_names', status: 'unreadable'))
     expect(result.proposed).to be_empty
   end
 
-  it 'does not use an unreadable expiry to apply the expiry policy' do
+  it 'passes with doubts for an unreadable expiry without applying the expiry policy' do
     bodies.replace([fixture(:expired)])
     fields(bodies.first).delete('MachineReadableZone')
     fields(bodies.first)['DateOfExpiration']['confidence'] = 0.499
 
-    expect(result.verdict).to eq(:unreadable)
+    expect(result.verdict).to eq(:match_with_doubts)
+    expect(result.doubtful_fields).to eq(['expiry'])
     expect(result.reading[:expiry]).to be_nil
   end
 
@@ -168,7 +187,7 @@ describe Ccn::PassportComparison do
     fields(bodies.first).delete('MachineReadableZone')
     fields(bodies.first)['DateOfBirth']['confidence'] = 0.7
 
-    expect(result.verdict).to eq(:unreadable)
+    expect(result.verdict).to eq(:needs_review)
     expect(result.proposed).to be_empty
   end
 

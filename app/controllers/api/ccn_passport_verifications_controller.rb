@@ -164,6 +164,8 @@ module Api
 
       {
         state: record.state,
+        outcome: record.outcome,
+        doubtful_fields: record.doubtful_fields,
         attempts: record.attempts,
         max_attempts: @config.max_attempts,
         blocked_reason: record.blocked_reason,
@@ -189,7 +191,8 @@ module Api
     end
 
     def message(record)
-      key = record.blocked_reason ? "blocked_#{record.blocked_reason}" : record.state
+      key = record.outcome == 'unverified_pass' ? record.outcome : record.state
+      key = "blocked_#{record.blocked_reason}" if record.blocked_reason
 
       I18n.t("ccn_passport_msg_#{key}", date: @config.min_expiry.strftime('%d/%m/%Y'), default: '')
     end

@@ -61,6 +61,16 @@ class CcnPassportVerification < ApplicationRecord
     SETTLED_STATES.include?(state)
   end
 
+  def outcome
+    return 'none' unless settled?
+
+    state == 'verified' ? (outcomes.last&.dig('outcome') || state) : state
+  end
+
+  def doubtful_fields
+    Array.wrap(data['doubtful_fields'])
+  end
+
   def final_block?
     state == 'blocked' && FINAL_REASONS.include?(blocked_reason)
   end

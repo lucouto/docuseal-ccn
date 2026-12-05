@@ -14,7 +14,6 @@ describe 'CCN passport verification' do
   end
   let(:submitter) { create_passport_submission(template, identity) }
   let(:field_uuid) { passport_field_uuid(template, 'Passport check') }
-  let(:result_class) { Struct.new(:verdict, :comparison, :proposed, :reading, :reason) }
   let(:reading) do
     { 'surname' => 'SPECIMEN', 'first_names' => 'Marie Claire', 'birth_date' => '2004-05-17',
       'passport_number' => '12AB34568', 'expiry' => '2031-09-01', 'nationality' => 'FRA' }
@@ -49,23 +48,47 @@ describe 'CCN passport verification' do
          params: { submitter_slug: submitter.slug, field_uuid:, proposal_id:, decision: }.merge(extra).to_json
   end
 
-  def comparison_result(verdict, proposed: {})
-    rows = %w[surname first_names birth_date passport_number expiry].map do |key|
-      { 'field' => key, 'form_value' => identity[key], 'passport_value' => reading[key],
-        'status' => proposed.key?(key) ? 'differs' : 'match' }
+  def comparison_result(verdict, proposed: {}, unreadable: [])
+    if %i[unreadable not_passport].include?(verdict) && unreadable.empty?
+      return Ccn::PassportComparison::Result.new(verdict:, comparison: [], proposed: {})
     end
 
-    result_class.new(verdict:, comparison: rows, proposed:, reading:, reason: nil)
+    rows = %w[surname first_names birth_date passport_number expiry].map do |key|
+      status = if unreadable.include?(key)
+                 'unreadable'
+               else
+                 proposed.key?(key) ? 'differs' : 'match'
+               end
+      { 'field' => key, 'form_value' => identity[key], 'passport_value' => status == 'unreadable' ? nil : reading[key],
+        'status' => status }
+    end
+
+    Ccn::PassportComparison::Result.new(verdict:, comparison: rows, proposed:, reading: reading.except(*unreadable),
+                                        doubtful_fields: unreadable)
   end
 
   # Uploads, then runs the reading job synchronously with the comparison stubbed to `verdict`.
-  def read_with(verdict, proposed: {})
+  def read_with(verdict, proposed: {}, unreadable: [], files: [photo])
+    upload(files)
+    expect(response).to have_http_status(:accepted)
+
+    result = comparison_result(verdict, proposed:, unreadable:)
+    allow(Ccn::PassportComparison).to receive(:call).and_return(result)
+    CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
+    record.update!(last_upload_at: 1.minute.ago) # the 20-second spacing between uploads
+  end
+
+  def fail_service
     upload
     expect(response).to have_http_status(:accepted)
 
-    allow(Ccn::PassportComparison).to receive(:call).and_return(comparison_result(verdict, proposed:))
+    allow(Ccn::PassportReader).to receive(:call).and_raise(Ccn::PassportReader::ServiceUnavailable)
     CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
-    record.update!(last_upload_at: 1.minute.ago) # the 20-second spacing between uploads
+    record.update!(last_upload_at: 1.minute.ago)
+  end
+
+  def complete_verification
+    submitter.submission_events.find_by!(event_type: 'complete_verification').data
   end
 
   def signature_uuid
@@ -135,13 +158,34 @@ describe 'CCN passport verification' do
       read_with(:match)
 
       expect(record.state).to eq('verified')
-      expect(submitter.submission_events.where(event_type: 'complete_verification').count).to eq(1)
+      expect(complete_verification).to include('outcome' => 'verified', 'doubtful_fields' => [])
       expect(submitter.reload.values[passport_field_uuid(template, 'Passport photo')])
         .to eq(record.data['settled_attachment_uuids'])
 
       complete!
       expect(response).to have_http_status(:ok)
       expect(submitter.reload.completed_at).to be_present
+    end
+
+    it 'lets a match with doubts complete and pins only matching fields and the passport files' do
+      first_names_uuid = passport_field_uuid(template, 'First names')
+      surname_uuid = passport_field_uuid(template, 'SURNAME')
+      nationality_uuid = passport_field_uuid(template, 'Nationality')
+      file_uuid = passport_field_uuid(template, 'Passport photo')
+      submitter.update!(values: { first_names_uuid => 'Marie Églantine' })
+
+      read_with(:match_with_doubts, unreadable: %w[first_names])
+
+      expect(record).to have_attributes(state: 'verified', outcome: 'match_with_doubts')
+      files = record.data['settled_attachment_uuids']
+      expect(record.data['pinned']).to include(surname_uuid => 'SPECIMEN', file_uuid => files)
+      expect(record.data['pinned'].keys).not_to include(first_names_uuid, nationality_uuid)
+      expect(submitter.reload.values[first_names_uuid]).to eq('Marie Églantine')
+      expect(complete_verification).to include('method' => 'passport', 'outcome' => 'match_with_doubts',
+                                               'doubtful_fields' => ['first_names'])
+
+      complete!
+      expect(response).to have_http_status(:ok)
     end
   end
 
@@ -192,31 +236,66 @@ describe 'CCN passport verification' do
     end
   end
 
-  describe 'blocking paths' do
-    it 'asks for a retake twice, then blocks as unreadable with one outcome, and still accepts a later upload' do
-      2.times { read_with(:unreadable) }
-      expect(record).to have_attributes(state: 'pending', failed_readings: 2)
-
+  describe 'retry and blocking paths' do
+    it 'lets the signer complete after two unreadable readings and keeps the attached passport files' do
       read_with(:unreadable)
-      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'unreadable')
-      expect(record.outcomes.size).to eq(1)
+      expect(record).to have_attributes(state: 'pending', failed_readings: 1)
 
-      read_with(:match)
-      expect(record.state).to eq('verified')
+      read_with(:unreadable, files: [photo, photo])
+      expect(record).to have_attributes(state: 'verified', blocked_reason: nil, failed_readings: 2,
+                                        current_attempt_id: nil, revision: 4)
+      expect(record.outcomes.pluck('outcome')).to eq(['unverified_pass'])
+      files = record.data['settled_attachment_uuids']
+      file_uuid = passport_field_uuid(template, 'Passport photo')
+      expect(files).to match_array(record.data['attempts_log'].last.fetch('attachment_uuids'))
+      expect(files.size).to eq(2)
+      expect(submitter.reload.values[file_uuid]).to eq(files)
+      expect(record.data['pinned']).to eq(file_uuid => files)
+      expect(complete_verification).to include('method' => 'lenient', 'outcome' => 'unverified_pass',
+                                               'doubtful_fields' => Ccn::PassportConfig::COMPARED_KEYS)
+
+      complete!
+      expect(response).to have_http_status(:ok)
     end
 
-    it 'does not count service failures against the signer and blocks after the second in a row' do
-      upload
-      allow(Ccn::PassportReader).to receive(:call).and_raise(Ccn::PassportReader::ServiceUnavailable)
-      CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
+    it 'keeps the best unreadable reading and its files when a later retry is worse' do
+      read_with(:unreadable, unreadable: %w[surname])
+      best_files = record.data['settled_attachment_uuids']
+      read_with(:not_passport)
 
+      expect(record.data['settled_attachment_uuids']).to eq(best_files)
+      expect(record.data['pinned'].keys).not_to include(passport_field_uuid(template, 'SURNAME'))
+      expect(record.data['pinned']).to include(passport_field_uuid(template, 'First names') => 'Marie')
+      expect(record.outcomes.last['payload'])
+        .to include('outcome' => 'unverified_pass', 'doubtful_fields' => ['surname'], 'attachment_uuids' => best_files)
+      expect(record.data['comparison']).to include(a_hash_including('field' => 'surname', 'status' => 'unreadable'))
+      expect(record.data['attempts_log'].last['superseded_at']).to be_present
+    end
+
+    it 'returns unreadable field keys and statuses for the retry notice' do
+      read_with(:unreadable, unreadable: %w[surname expiry])
+
+      get '/api/ccn/passport_verification', params: { submitter_slug: submitter.slug, field_uuid: }
+
+      expect(json).to include('state' => 'pending', 'last_outcome' => 'unreadable')
+      expect(json['comparison'].select { |row| row['status'] == 'unreadable' }.pluck('field')).to eq(%w[surname expiry])
+    end
+
+    it 'passes after two service failures without counting them as reading attempts' do
+      fail_service
       expect(record).to have_attributes(state: 'pending', attempts: 0, service_failures: 1)
 
-      record.update!(last_upload_at: 1.minute.ago)
-      upload
-      CcnPassportReadJob.new.perform(record.id, json['attempt_id'])
+      fail_service
 
-      expect(record).to have_attributes(state: 'blocked', blocked_reason: 'service_unavailable', attempts: 0)
+      expect(record).to have_attributes(state: 'verified', blocked_reason: nil, attempts: 0, failed_readings: 0,
+                                        service_failures: 2, outcome: 'unverified_pass')
+      expect(record.data['settled_attachment_uuids']).to eq(record.data['attempts_log'].last.fetch('attachment_uuids'))
+      expect(complete_verification).to include('method' => 'lenient', 'outcome' => 'unverified_pass',
+                                               'doubtful_fields' => Ccn::PassportConfig::COMPARED_KEYS)
+
+      get '/api/ccn/passport_verification', params: { submitter_slug: submitter.slug, field_uuid:, locale: 'fr' }
+      expect(json).to include('outcome' => 'unverified_pass',
+                              'message' => 'Passeport reçu. Vous pouvez maintenant signer.')
     end
 
     it 'blocks for good on an expired passport' do
@@ -259,7 +338,26 @@ describe 'CCN passport verification' do
       expect(response).to have_http_status(:ok)
 
       get "/api/ccn/submitters/#{submitter.id}/passport_verification", headers: headers
-      expect(json).to include('outcome' => 'staff_validated', 'validated_by_name' => 'Support')
+      expect(json).to include('outcome' => 'staff_validated', 'validated_by_name' => 'Support', 'doubtful_fields' => [])
+    end
+
+    it 'reports match with doubts and the doubtful fields on staff GET' do
+      read_with(:match_with_doubts, unreadable: %w[first_names])
+
+      get "/api/ccn/submitters/#{submitter.id}/passport_verification", headers: headers
+
+      expect(json).to include('state' => 'verified', 'outcome' => 'match_with_doubts',
+                              'doubtful_fields' => ['first_names'])
+      expect(json['pinned'].keys).not_to include('first_names', 'nationality')
+    end
+
+    it 'reports unverified pass with every unreadable field on staff GET' do
+      2.times { read_with(:unreadable) }
+
+      get "/api/ccn/submitters/#{submitter.id}/passport_verification", headers: headers
+
+      expect(json).to include('state' => 'verified', 'outcome' => 'unverified_pass',
+                              'doubtful_fields' => Ccn::PassportConfig::COMPARED_KEYS)
     end
 
     it 'refuses an editor token and a policy block, on the signer or on the origin form' do
@@ -279,14 +377,14 @@ describe 'CCN passport verification' do
   end
 
   describe 'webhook delivery' do
-    it 'sends the stored payload with event id and fresh file URLs, to this account only, without the slug' do
+    it 'delivers the stored match with doubts outcome, field names and file URLs to the owning account' do
       webhook = create(:webhook_url, account:, url: 'https://n8n.example.com/passport',
                                      events: ['ccn.passport_verification'])
       create(:webhook_url, account: create(:account), url: 'https://other.example.com/x',
                            events: ['ccn.passport_verification'])
       stub_request(:post, 'https://n8n.example.com/passport').to_return(status: 200)
 
-      read_with(:match)
+      read_with(:match_with_doubts, unreadable: %w[first_names])
       entry = record.outcomes.last
 
       CcnSendPassportWebhookJob.new.perform('record_id' => record.id, 'event_id' => entry['event_id'])
@@ -296,7 +394,9 @@ describe 'CCN passport verification' do
       delivered = a_request(:post, 'https://n8n.example.com/passport').with do |req|
         body = JSON.parse(req.body)
         body['event_type'] == 'ccn.passport_verification' && body.dig('data', 'event_id') == entry['event_id'] &&
-          body.dig('data', 'outcome') == 'verified' && body.dig('data', 'passport_files', 0, 'url').present? &&
+          body.dig('data', 'outcome') == 'match_with_doubts' &&
+          body.dig('data', 'doubtful_fields') == ['first_names'] &&
+          body.dig('data', 'passport_files', 0, 'url').present? &&
           body['data']['submitter'].exclude?('slug')
       end
       expect(delivered).to have_been_requested.once
@@ -314,6 +414,8 @@ describe 'CCN passport verification' do
       2.times { read_with(:unreadable) }
 
       expect(record).to have_attributes(state: 'blocked', blocked_reason: 'attempts_exhausted')
+      expect(record.outcomes.pluck('outcome')).to eq(['blocked'])
+      expect(submitter.submission_events.exists?(event_type: 'complete_verification')).to be(false)
       upload
       expect(json['code']).to eq('not_allowed')
     end
@@ -373,8 +475,8 @@ describe 'CCN passport verification' do
     end
 
     it 'requires an existing, blocked, unchanged origin for a replacement form' do
-      3.times { read_with(:unreadable) }
-      expect(record.state).to eq('blocked')
+      read_with(:unreadable)
+      record.update!(state: 'blocked', blocked_reason: 'unreadable') # a record created before 007
       replacement = create_passport_submission(template, identity)
 
       staff_post(replacement, origin_submitter_id: submitter.id)

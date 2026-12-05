@@ -12,6 +12,8 @@ module Ccn
     NotAllowed = Class.new(StandardError)
 
     SIGNATURE_TYPES = %w[signature initials].freeze
+    RETRYABLE_VERDICTS = %i[unreadable not_passport].freeze
+    LENIENT_OUTCOMES = %i[match_with_doubts unverified_pass].freeze
 
     module_function
 
@@ -97,46 +99,87 @@ module Ccn
 
     # Applies a Ccn::PassportComparison::Result to the attempt it was computed for.
     def settle!(record, config, attempt_id, result)
-      outcome = nil
-
       transition!(record, from: 'reading', attempt_id:) do |r, submitter|
         r.current_attempt_id = nil
         r.service_failures = 0
-        r.data = r.data.merge('reading' => result.reading&.deep_stringify_keys,
-                              'comparison' => Array.wrap(result.comparison).map(&:deep_stringify_keys))
-        settle_files!(r, submitter, config, attempt_id)
-        outcome = apply_verdict!(r, submitter, config, result)
+        outcome = settle_reading!(r, submitter, config, attempt_id, result)
         log_attempt!(r, submitter, attempt_id, result.verdict.to_s)
         record_outcome!(r, submitter, *outcome) if outcome
       end
+    end
 
-      record
+    def settle_reading!(record, submitter, config, attempt_id, result)
+      reading = { 'reading' => result.reading&.deep_stringify_keys,
+                  'comparison' => Array.wrap(result.comparison).map(&:deep_stringify_keys) }
+
+      return unreadable!(record, submitter, config, attempt_id, reading) if RETRYABLE_VERDICTS.include?(result.verdict)
+
+      record.data = record.data.except('best_unreadable').merge(reading)
+      settle_files!(record, submitter, config, attempt_id)
+      apply_verdict!(record, submitter, config, result)
     end
 
     def apply_verdict!(record, submitter, config, result)
       case result.verdict
-      when :match
+      when :match, :match_with_doubts
         record.state = 'verified'
-        verify!(record, submitter, config, corrected_fields: [])
+        outcome = result.verdict == :match ? :verified : :match_with_doubts
+        verify!(record, submitter, config, outcome:, doubtful_fields: Array.wrap(result.doubtful_fields))
       when :differs
         record.state = 'corrections_proposed'
         record.proposal_id = SecureRandom.uuid
         record.data = record.data.merge('proposed' => result.proposed)
         nil
       when :expired, :too_young, :other_person, :needs_review then block!(record, result.verdict.to_s)
-      else unreadable!(record, config)
-      end.then { |outcome| cap!(record, config) || outcome }
+      else raise ArgumentError, "Unknown passport verdict: #{result.verdict}"
+      end
     end
 
-    def unreadable!(record, config)
-      record.failed_readings += 1
-
-      if record.failed_readings >= config.fail_threshold
-        block!(record, 'unreadable')
-      else
-        record.state = 'pending'
-        nil
+    def unreadable!(record, submitter, config, attempt_id, reading)
+      current = reading.merge('attempt_id' => attempt_id)
+      best = [current, best_unreadable(record)].compact.max_by do |candidate|
+        [matched_fields(candidate).size, candidate.fetch('comparison').size]
       end
+
+      record.failed_readings += 1
+      record.data = record.data.merge(reading, 'best_unreadable' => best)
+      outcome = retry_or_pass!(record, submitter, config, attempt_id, failures: record.failed_readings, best:)
+
+      settle_files!(record, submitter, config, outcome ? attempt_id : best.fetch('attempt_id')) unless record.settled?
+
+      outcome
+    end
+
+    def best_unreadable(record)
+      return record.data['best_unreadable'] if record.data.key?('best_unreadable')
+      return if record.data['comparison'].blank?
+
+      # On an upgrade, reuse the last saved unreadable reading and its files.
+      attempt = attempts_log(record).rfind do |entry|
+        entry['outcome'] == 'unreadable' && entry['attachment_uuids'] == record.data['settled_attachment_uuids']
+      end
+      record.data.slice('reading', 'comparison').merge('attempt_id' => attempt['id']) if attempt
+    end
+
+    def matched_fields(reading)
+      Array.wrap(reading&.dig('comparison')).select { |row| row['status'] == 'match' }.pluck('field')
+    end
+
+    def retry_or_pass!(record, submitter, config, attempt_id, failures:, best:)
+      record.state = 'pending'
+      capped = cap!(record, config)
+      if capped
+        record.data = record.data.except('best_unreadable')
+        return capped
+      end
+      return if failures < config.fail_threshold
+
+      record.state = 'verified'
+      reading = { 'reading' => best&.dig('reading'), 'comparison' => Array.wrap(best&.dig('comparison')) }
+      record.data = record.data.except('best_unreadable').merge(reading)
+      settle_files!(record, submitter, config, best&.dig('attempt_id') || attempt_id)
+      doubtful_fields = Ccn::PassportConfig::COMPARED_KEYS - matched_fields(best)
+      verify!(record, submitter, config, outcome: :unverified_pass, method: 'lenient', doubtful_fields:)
     end
 
     # The last allowed attempt settled without success (research V23): final block.
@@ -158,19 +201,24 @@ module Ccn
       [:blocked, reason]
     end
 
-    def verify!(record, submitter, config, corrected_fields:, method: 'passport', extra: {})
-      pin!(record, submitter, config, keep_blank: method == 'staff')
+    def verify!(record, submitter, config, outcome:, corrected_fields: [], method: 'passport', doubtful_fields: [],
+                extra: {})
+      only = Ccn::PassportConfig::COMPARED_KEYS - doubtful_fields if LENIENT_OUTCOMES.include?(outcome)
+      pin!(record, submitter, config, keep_blank: method == 'staff', only:)
+      record.data = record.data.merge('doubtful_fields' => doubtful_fields)
       SubmissionEvent.create!(submitter:, event_type: 'complete_verification',
-                              data: { method:, corrected_fields: }.merge(extra))
+                              data: { method:, outcome:, corrected_fields:, doubtful_fields: }.merge(extra))
 
-      corrected_fields.empty? ? [:verified, nil] : [:corrected, nil]
+      [outcome, nil]
     end
 
     # The identity the outcome confirmed, restored on every later save (Ccn::PassportPin, research V1).
     # keep_blank: after a staff validation, a blank identity field stays blank (review C) — the signer cannot fill it.
-    def pin!(record, submitter, config, keep_blank: false)
+    def pin!(record, submitter, config, keep_blank: false, only: nil)
       # The effective values: a pre-filled identity may live only in the snapshot's default values.
-      identity = baseline(submitter, config).to_h { |key, value| [config.mapped_uuid(key), value] }
+      values = baseline(submitter, config)
+      values = values.slice(*only.map(&:to_sym)) if only
+      identity = values.to_h { |key, value| [config.mapped_uuid(key), value] }
       pinned = identity.merge(config.file_field_uuid => submitter.values[config.file_field_uuid])
       pinned = keep_blank ? pinned.transform_values(&:to_s) : pinned.compact_blank
 
@@ -219,7 +267,7 @@ module Ccn
 
       submitter.values = clear_signatures(submitter).merge(values)
       record.state = 'corrected'
-      verify!(record, submitter, config, corrected_fields: proposed.keys)
+      verify!(record, submitter, config, outcome: :corrected, corrected_fields: proposed.keys)
       record_outcome!(record, submitter, :corrected, nil)
       ActiveRecord.after_all_transactions_commit { SearchEntries.enqueue_reindex(submitter) }
     end
@@ -241,14 +289,10 @@ module Ccn
         r.service_failures += 1
         log_attempt!(r, submitter, attempt_id, 'service_unavailable')
 
-        if r.service_failures >= 2
-          record_outcome!(r, submitter, *block!(r, 'service_unavailable'))
-        else
-          r.state = 'pending'
-        end
-
-        capped = cap!(r, config)
-        record_outcome!(r, submitter, *capped) if capped
+        best = best_unreadable(r)
+        best = nil if best&.dig('comparison').blank?
+        outcome = retry_or_pass!(r, submitter, config, attempt_id, failures: r.service_failures, best:)
+        record_outcome!(r, submitter, *outcome) if outcome
       end
     rescue Stale
       record
@@ -281,7 +325,7 @@ module Ccn
         r.validated_by_name = name.to_s.first(100).presence
         r.validation_note = note.to_s.first(500).presence
         r.validated_at = Time.current
-        verify!(r, submitter, config, corrected_fields: [], method: 'staff',
+        verify!(r, submitter, config, outcome: :staff_validated, method: 'staff',
                                       extra: { validated_by_user_id: user.id, validated_by_name: r.validated_by_name })
       end
     end

@@ -9,13 +9,15 @@ module Ccn
     COMPARED_FIELDS = %i[surname first_names birth_date passport_number expiry].freeze
     DATE_FIELDS = %i[birth_date expiry].freeze
     IDENTITY_FIELDS = %w[surname birth_date].freeze
+    REQUIRED_MATCHES = (IDENTITY_FIELDS + %w[passport_number]).freeze
     AZURE_FIELDS = {
       surname: 'LastName', first_names: 'FirstName', birth_date: 'DateOfBirth',
       passport_number: 'DocumentNumber', expiry: 'DateOfExpiration', nationality: 'Nationality'
     }.freeze
 
     # The result interface requires keyword-only initialization.
-    Result = Struct.new(:verdict, :comparison, :proposed, :reading, :reason, keyword_init: true) # rubocop:disable Style/RedundantStructKeywordInit
+    Result = Struct.new(:verdict, :comparison, :proposed, :reading, :reason, :doubtful_fields,
+                        keyword_init: true) # rubocop:disable Style/RedundantStructKeywordInit
 
     Field = Struct.new(:value, :confidence, :clear) do
       def readable?
@@ -45,7 +47,7 @@ module Ccn
     end
 
     def empty_result(verdict, reason = nil)
-      Result.new(verdict:, comparison: [], proposed: {}, reason:)
+      Result.new(verdict:, comparison: [], proposed: {}, reason:, doubtful_fields: [])
     end
 
     def conflicting_numbers?(passports)
@@ -102,17 +104,25 @@ module Ccn
 
     def compare(fields, baseline, config)
       rows = COMPARED_FIELDS.map { |field| comparison_row(field, fields.fetch(field), baseline[field]) }
-      verdict = policy_verdict(fields, rows, config)
-      verdict ||= if rows.any? { |row| row[:status] == 'unreadable' }
-                    :unreadable
-                  elsif rows.any? { |row| row[:status] == 'differs' }
-                    anchored?(rows) ? :differs : :needs_review
-                  else
-                    :match
-                  end
-      proposed = rows.filter_map { |row| [row[:field], row[:passport_value]] if row[:status] == 'differs' }.to_h
+      unreadable, differences = rows.partition { |row| row[:status] == 'unreadable' }
+      differences = differences.select { |row| row[:status] == 'differs' }
+      verdict = policy_verdict(fields, rows, config) || comparison_verdict(rows, unreadable, differences)
 
-      Result.new(verdict:, comparison: rows, proposed: verdict == :differs ? proposed : {}, reading: reading(fields))
+      Result.new(verdict:, comparison: rows, reading: reading(fields),
+                 proposed: verdict == :differs ? differences.to_h { |row| row.values_at(:field, :passport_value) } : {},
+                 doubtful_fields: verdict == :match_with_doubts ? unreadable.pluck(:field) : [])
+    end
+
+    def comparison_verdict(rows, unreadable, differences)
+      # Staff review keeps a clear discrepancy from being bypassed by a lenient pass or an incomplete correction.
+      if differences.any?
+        return :differs if unreadable.empty? && anchored?(rows)
+
+        return :needs_review
+      end
+      return :match if unreadable.empty?
+
+      REQUIRED_MATCHES.intersect?(unreadable.pluck(:field)) ? :unreadable : :match_with_doubts
     end
 
     def comparison_row(field, reading, form_value)

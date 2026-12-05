@@ -28,6 +28,17 @@ describe Ccn::PassportConfig do
     expect(config.test).to be(true)
   end
 
+  it 'defaults to two failed readings and honors an explicit threshold' do
+    field = passport_field.deep_dup
+    options = field.dig('preferences', 'ccn_passport')
+    options.delete('fail_threshold')
+
+    expect(described_class.build(field, fields).fail_threshold).to eq(2)
+
+    options['fail_threshold'] = 4
+    expect(described_class.build(field, fields).fail_threshold).to eq(4)
+  end
+
   it 'accepts a valid template and ignores templates without a passport field' do
     expect { validate }.not_to raise_error
     expect { validate(fields: fields.reject { |f| f['type'] == 'verification' }) }.not_to raise_error

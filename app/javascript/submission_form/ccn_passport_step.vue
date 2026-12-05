@@ -24,7 +24,7 @@
         class="flex-none text-green-600"
         aria-hidden="true"
       />
-      <span>{{ tr(state) }}</span>
+      <span>{{ payload.outcome === 'unverified_pass' ? serverMessage : tr(state) }}</span>
     </div>
     <div v-else-if="state === 'corrections_proposed'">
       <p class="px-1 mb-3">
@@ -403,16 +403,23 @@ export default {
     },
     noticeFor (data) {
       if (data.state === 'blocked' && data.blocked_reason === 'unreadable') {
-        return `${this.tr('retake')} ${this.tr('try_later')} ${this.tr('team_informed')}`
+        return `${this.retakeNotice(data.comparison)} ${this.tr('try_later')} ${this.tr('team_informed')}`
       } else if (data.state === 'blocked' && data.blocked_reason === 'service_unavailable') {
         return `${this.tr('unavailable')} ${this.tr('team_informed')}`
       } else if (data.state === 'pending' && data.last_outcome === 'service_unavailable') {
         return this.tr('unavailable')
       } else if (data.state === 'pending' && data.attempts > 0) {
-        return this.tr('retake')
+        return this.retakeNotice(data.comparison)
       }
 
       return ''
+    },
+    retakeNotice (comparison) {
+      const fields = (comparison || [])
+        .filter((row) => row.status === 'unreadable')
+        .map((row) => this.tr(`field_${row.field}`))
+
+      return fields.length ? this.tr('retake_fields', { fields: fields.join(', ') }) : this.tr('retake')
     },
     preloadOcr () {
       if (this.ocrModule) return
